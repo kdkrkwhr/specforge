@@ -1,0 +1,4 @@
+# runtime
+fastapi>=0.110
+pydantic>=2.6
+uvicorn>=0.29

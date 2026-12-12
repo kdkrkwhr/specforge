@@ -1,0 +1,245 @@
+"""Tests for scripts/verify_spec.py (standard library only)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import verify_spec  # noqa: E402
+
+
+GOOD_SPEC = """# Task Specification: Add refunds
+
+## 1. Objective
+
+Add a refund operation to the ledger service so an operator can reverse a transfer.
+
+## 2. Assumptions & Unknowns
+
+- ASSUMPTION-1: refunds are full-amount only (no partial refunds).
+
+## 3. Scope
+
+### In scope
+
+- Refund a transfer that has not been settled.
+
+### Out of scope
+
+- Partial refunds.
+- UI changes.
+
+## 4. Target Files
+
+| Path | Action | Purpose |
+|---|---|---|
+| `src/ledger/service.py` | MODIFY | add `refund()` |
+| `src/ledger/models.py` | MODIFY | add refund reason field |
+| `[NEW] tests/test_refund.py` | CREATE | cover refund rules |
+
+## 5. Guardrails
+
+- Never hand-edit lockfiles; regenerate them with the package manager.
+
+## 6. Verification
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## 7. Done Criteria
+
+- [ ] `python -m unittest discover -s tests -v` passes.
+- [ ] refunding an unknown transfer raises `ValueError`.
+- [ ] a refunded transfer cannot be refunded twice.
+"""
+
+
+class VerifySpecTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.target = self.tmp / "project"
+        (self.target / "src" / "ledger").mkdir(parents=True)
+        (self.target / "tests").mkdir()
+        (self.target / "src" / "ledger" / "service.py").write_text("def transfer(): ...\n", encoding="utf-8")
+        (self.target / "src" / "ledger" / "models.py").write_text("class Entry: ...\n", encoding="utf-8")
+        (self.target / "tests" / "test_service.py").write_text("import unittest\n", encoding="utf-8")
+        (self.target / "AGENTS.md").write_text("# Rules\n\n- Keep it simple.\n", encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_spec(self, content: str, name: str = "spec.md") -> Path:
+        path = self.tmp / name
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def run_checks(self, content: str, strict: bool = False):
+        spec = self.write_spec(content)
+        text = verify_spec.read_text(spec)
+        checks = verify_spec.run_checks(spec, self.target, text)
+        summary = verify_spec.summarize(checks, strict)
+        return {check["id"]: check for check in checks}, summary
+
+    def test_good_spec_passes(self):
+        checks, summary = self.run_checks(GOOD_SPEC)
+        self.assertTrue(summary["passed"], checks)
+        self.assertEqual(summary["error_count"], 0)
+        self.assertEqual(checks["path-existence"]["status"], "pass")
+        self.assertEqual(checks["done-criteria"]["status"], "pass")
+        self.assertEqual(checks["verification-commands"]["status"], "pass")
+
+    def test_missing_path_is_an_error(self):
+        spec = GOOD_SPEC.replace("`src/ledger/models.py`", "`src/ledger/nonexistent.py`")
+        checks, summary = self.run_checks(spec)
+        self.assertFalse(summary["passed"])
+        self.assertEqual(checks["path-existence"]["status"], "fail")
+        self.assertIn("nonexistent.py", " ".join(checks["path-existence"]["details"]))
+
+    def test_new_file_marker_is_exempt(self):
+        checks, summary = self.run_checks(GOOD_SPEC)
+        self.assertEqual(checks["path-existence"]["status"], "pass")
+        self.assertGreaterEqual(checks["path-existence"]["metrics"]["new_marked"], 1)
+
+    def test_new_files_section_is_exempt(self):
+        spec = GOOD_SPEC.replace("| `[NEW] tests/test_refund.py` | CREATE | cover refund rules |", "| `tests/test_refund.py` | CREATE | cover refund rules |")
+        checks, summary = self.run_checks(spec)
+        self.assertEqual(checks["path-existence"]["status"], "pass", checks["path-existence"]["details"])
+
+    def test_protected_file_edit_is_an_error(self):
+        spec = GOOD_SPEC.replace(
+            "- Never hand-edit lockfiles; regenerate them with the package manager.",
+            "- Open `package-lock.json` and update the resolved version entry.",
+        )
+        checks, summary = self.run_checks(spec)
+        self.assertFalse(summary["passed"])
+        self.assertEqual(checks["protected-files"]["status"], "fail")
+
+    def test_protected_file_with_negation_is_safe(self):
+        spec = GOOD_SPEC.replace(
+            "- Never hand-edit lockfiles; regenerate them with the package manager.",
+            "- Never edit `package-lock.json` or `*.prefab` files directly.",
+        )
+        checks, _ = self.run_checks(spec)
+        self.assertEqual(checks["protected-files"]["status"], "pass")
+
+    def test_missing_done_criteria_fails(self):
+        spec = GOOD_SPEC.split("## 7. Done Criteria")[0]
+        checks, summary = self.run_checks(spec)
+        self.assertFalse(summary["passed"])
+        self.assertEqual(checks["done-criteria"]["status"], "fail")
+
+    def test_empty_done_criteria_fails(self):
+        spec = GOOD_SPEC.split("## 7. Done Criteria")[0] + "## 7. Done Criteria\n\n"
+        checks, summary = self.run_checks(spec)
+        self.assertEqual(checks["done-criteria"]["status"], "fail")
+
+    def test_missing_verification_command_fails(self):
+        spec = GOOD_SPEC.replace("python -m unittest discover -s tests -v", "run the tests somehow")
+        checks, summary = self.run_checks(spec)
+        self.assertEqual(checks["verification-commands"]["status"], "fail")
+        self.assertFalse(summary["passed"])
+
+    def test_vague_terms_warn_and_strict_fails(self):
+        spec = GOOD_SPEC.replace("Add a refund operation", "적절히 Add a refund operation")
+        checks, summary = self.run_checks(spec)
+        self.assertEqual(checks["vagueness"]["status"], "warn")
+        self.assertTrue(summary["passed"], "warnings must not fail a non-strict run")
+        _, strict_summary = self.run_checks(spec, strict=True)
+        self.assertFalse(strict_summary["passed"])
+
+    def test_placeholders_warn(self):
+        spec = GOOD_SPEC.replace("Add a refund operation", "Add a refund operation for {{CUSTOMER}}")
+        checks, _ = self.run_checks(spec)
+        self.assertEqual(checks["placeholders"]["status"], "warn")
+
+    def test_structure_warns_on_missing_sections(self):
+        spec = "# Spec\n\n## 7. Done Criteria\n\n- [ ] it works.\n\n```bash\npython -m unittest\n```\n"
+        checks, _ = self.run_checks(spec)
+        self.assertEqual(checks["structure"]["status"], "warn")
+        self.assertIn("Objective", " ".join(checks["structure"]["details"]))
+
+    def test_absolute_and_generated_paths_are_not_hallucinations(self):
+        spec = GOOD_SPEC + "\nSee `/usr/local/bin/tool` and `dist/bundle.js`.\n"
+        checks, _ = self.run_checks(spec)
+        self.assertEqual(checks["path-existence"]["status"], "pass", checks["path-existence"]["details"])
+
+    def test_markdown_and_json_rendering(self):
+        spec = self.write_spec(GOOD_SPEC)
+        text = verify_spec.read_text(spec)
+        checks = verify_spec.run_checks(spec, self.target, text)
+        summary = verify_spec.summarize(checks, False)
+        markdown = verify_spec.render_markdown(spec, self.target, checks, summary)
+        self.assertIn("specforge verification — PASS", markdown)
+        self.assertIn("| Check | Status | Summary |", markdown)
+        payload = json.dumps({"checks": checks}, ensure_ascii=False)
+        self.assertIn("path-existence", payload)
+
+
+class VerifySpecCliTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.target = self.tmp / "project"
+        (self.target / "src" / "ledger").mkdir(parents=True)
+        (self.target / "src" / "ledger" / "service.py").write_text("def transfer(): ...\n", encoding="utf-8")
+        (self.target / "src" / "ledger" / "models.py").write_text("class Entry: ...\n", encoding="utf-8")
+        (self.target / "tests").mkdir()
+        (self.target / "tests" / "test_service.py").write_text("import unittest\n", encoding="utf-8")
+        (self.target / "AGENTS.md").write_text("# Rules\n\n- Keep it simple.\n", encoding="utf-8")
+        self.spec = self.tmp / "spec.md"
+        self.spec.write_text(GOOD_SPEC, encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "verify_spec.py"), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            check=False,
+        )
+
+    def test_pass_exit_code_zero_json(self):
+        result = self.run_cli("--spec", str(self.spec), "--target", str(self.target), "--format", "json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["passed"])
+        self.assertEqual(payload["verdict"], "PASS")
+
+    def test_strict_failure_exit_code_one(self):
+        self.spec.write_text(GOOD_SPEC.replace("Add a refund", "적절히 add a refund"), encoding="utf-8")
+        result = self.run_cli("--spec", str(self.spec), "--target", str(self.target), "--strict")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL", result.stdout)
+
+    def test_missing_spec_exits_two(self):
+        result = self.run_cli("--spec", str(self.tmp / "nope.md"), "--target", str(self.target))
+        self.assertEqual(result.returncode, 2)
+
+    def test_missing_target_exits_two(self):
+        result = self.run_cli("--spec", str(self.spec), "--target", str(self.tmp / "nope"))
+        self.assertEqual(result.returncode, 2)
+
+    def test_help_exits_zero(self):
+        result = self.run_cli("--help")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("--strict", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
