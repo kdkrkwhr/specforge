@@ -178,7 +178,7 @@ class VerifySpecTests(unittest.TestCase):
         self.assertIn("Objective", " ".join(checks["structure"]["details"]))
 
     def test_absolute_and_generated_paths_are_not_hallucinations(self):
-        spec = GOOD_SPEC + "\nSee `/usr/local/bin/tool` and `dist/bundle.js`.\n"
+        spec = GOOD_SPEC + "\nSee `/usr/local/bin/tool`, `C:/Tools/tool.exe`, and `dist/bundle.js`.\n"
         checks, _ = self.run_checks(spec)
         self.assertEqual(checks["path-existence"]["status"], "pass", checks["path-existence"]["details"])
 

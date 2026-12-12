@@ -26,7 +26,7 @@ import os
 import re
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 VERSION = "1.0.0"
 
@@ -432,7 +432,7 @@ def check_paths(text: str, target: Path, spec_dir: Path) -> dict:
             continue
         if path in EXEMPT_PATH_NAMES or path.startswith(".env."):
             continue
-        if Path(path).is_absolute():
+        if PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute():
             unresolved.append(f"L{line_of_offset(text, match.start())}: absolute path not checked: `{path}`")
             continue
         checked += 1
