@@ -1,0 +1,8 @@
+{
+  "name": "specforge",
+  "description": "Draft task specs from repository evidence and check paths, protected files and completion criteria before implementation.",
+  "version": "0.1.1",
+  "author": { "name": "kdkrkwhr" },
+  "license": "MIT",
+  "skills": "./skills/specforge"
+}

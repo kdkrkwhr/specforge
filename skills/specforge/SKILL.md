@@ -1,5 +1,6 @@
 ---
 name: specforge
+license: MIT
 description: Turn a codebase, its local docs, or an external source of truth into an executable, verified task specification for an AI coding agent. Use when the user asks to write a work order / task spec / implementation brief for an autonomous agent (Claude Code, Codex CLI, Cursor), when a task must be handed to another agent safely, or when a vague request has to become checkable instructions grounded in the real repository without hallucinated files.
 ---
 
@@ -25,10 +26,10 @@ current working directory is not the skill root, prefix them — for example
 SKILL.md                     this file
 scripts/scan_context.py      repository → context bundle (JSON / Markdown)
 scripts/verify_spec.py       spec → pass/fail with findings
+scripts/VERSION              shared CLI and installer version
 templates/zero_doc_spec.md   no docs in the repo; intent reconstructed from code
 templates/wiki_grounded_spec.md  repo docs or an external wiki is the source of truth
 templates/autonomous_goal.md     a loop / multi-milestone goal instead of one patch
-examples/                    real, verifier-passing examples
 ```
 
 ## Workflow
@@ -63,13 +64,16 @@ correct path. Exit code 1 means the scan failed; report the stderr line instead 
 Mixed case: if docs exist but are thin (`warnings` says so), use `wiki_grounded_spec.md` and state
 in Doc Conflicts which claims are inferred from code rather than documented.
 
-If the work is a multi-milestone loop rather than a single change, use `autonomous_goal.md`
-regardless of branch — but still fill its Working Set from the scanner and keep the guardrails.
-
 If the user supplied an external spec, wiki URL, or ticket, that source overrides this table: use
 `wiki_grounded_spec.md` and put the user's source in the Source-of-Truth Ledger with its exact
 location. Never silently reconcile a conflict between the user's source and the code — record it
 in Doc Conflicts and ask if the answer changes the design.
+
+For a multi-milestone goal, including a Codex or Claude Code `/goal` request, use
+`templates/autonomous_goal.md`. Keep the citations from the chosen branch and the scanner's
+guardrails. Define the target files, exit checks, iteration or time budget, and stop conditions.
+Validate the completed goal with step 4 before handing it to the agent. If asked only to draft a
+goal, stop after verification.
 
 ### Step 3 — Write the spec
 
@@ -143,11 +147,13 @@ Open questions with your recommendation — do not invent an answer.
 - **Huge repository** — the scanner caps file counting at 200k and directory listing at 400 entries
   and reports `truncated`/warnings; use `--max-depth 2` and rely on Target Files for detail.
 
-## Examples
+## Examples in the source repository
 
 - `examples/sample_zero_doc_output.md` — Zero-Doc spec for a small Python service, verified against
   `tests/fixtures/zero_doc_py`.
 - `examples/sample_wiki_output.md` — SSoT-grounded spec for a TypeScript API with `AGENTS.md` and
   `docs/architecture.md`, verified against `tests/fixtures/repo_docs_node`.
+- `examples/sample_autonomous_goal.md` — a bounded goal for the same Python service with
+  milestones, test counts, and stop conditions.
 
-Both pass `verify_spec.py`; use them as the shape to imitate, not the content to copy.
+All three pass `verify_spec.py --strict`. [Browse the examples](https://github.com/kdkrkwhr/specforge/tree/main/examples).

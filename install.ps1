@@ -7,8 +7,7 @@
     With -Project, installs into a repository and writes a Cursor rule.
 
 .PARAMETER Project
-    Repository to install into: <Project>\.claude\skills\specforge, <Project>\.codex\skills\specforge,
-    and <Project>\.cursor\rules\specforge.mdc.
+    Install skills under .claude, .agents and .codex, plus .cursor\rules\specforge.mdc.
 
 .PARAMETER Uninstall
     Remove an existing install (global by default, or the given -Project).
@@ -31,13 +30,18 @@ param(
     [string]$Project,
     [switch]$Uninstall,
     [switch]$DryRun,
-    [switch]$Help
+    [switch]$Help,
+    [switch]$Version
 )
 
 $ErrorActionPreference = "Stop"
 $SkillName = "specforge"
-$Version = "1.0.0"
-$Source = $PSScriptRoot
+$Source = Join-Path $PSScriptRoot "skills\specforge"
+$ReleaseVersion = (Get-Content -LiteralPath (Join-Path $Source "scripts\VERSION") -Raw).Trim()
+if ($Version) {
+    Write-Output "$SkillName $ReleaseVersion"
+    exit 0
+}
 
 function Write-Title([string]$Text) { Write-Host ""; Write-Host $Text -ForegroundColor Blue }
 function Write-Step([string]$Text) { Write-Host "  -> $Text" -ForegroundColor Cyan }
@@ -47,18 +51,19 @@ function Write-Err([string]$Text) { Write-Host "  [x] $Text" -ForegroundColor Re
 
 function Show-Usage {
     @"
-specforge v$Version - context scanner & spec verifier for AI coding agents
+specforge v$ReleaseVersion - context scanner & spec verifier for AI coding agents
 
 USAGE
-  .\install.ps1                             Install globally (%USERPROFILE%\.claude\skills, .codex\skills)
+  .\install.ps1                             Install globally (%USERPROFILE%\.claude\skills, .agents\skills, .codex\skills)
   .\install.ps1 -Project <path>             Install into a repository (+ Cursor rule)
   .\install.ps1 -Uninstall                  Remove the global install
   .\install.ps1 -Project <path> -Uninstall  Remove the repository install
 
 OPTIONS
-  -Project <path>   Repository to install into (.claude\skills, .codex\skills, .cursor\rules)
+  -Project <path>   Repository to install into (.claude\skills, .agents\skills, .codex\skills, .cursor\rules)
   -Uninstall        Remove an existing install instead of installing
   -DryRun           Show what would happen without writing anything
+  -Version          Show the version
   -Help             Show this help
 
 WHAT GETS INSTALLED
@@ -70,7 +75,7 @@ TRY IT
   python "$env:USERPROFILE\.claude\skills\specforge\scripts\verify_spec.py" --spec spec.md --target . --strict
 
   Claude Code:  "Use the specforge skill to write a task spec for adding refunds"
-  Codex CLI:    specforge: draft a spec for <task>, then verify it
+  Codex CLI:    `$specforge Draft a spec for <task>, then verify it
   Cursor:       @specforge write a spec for <task> (rule installed with alwaysApply: false)
 "@ | Write-Host
 }
@@ -81,31 +86,29 @@ if ($Help) {
 }
 
 # --------------------------------------------------------------------------- validation
-if (-not (Test-Path (Join-Path $Source "SKILL.md")) -or
-    -not (Test-Path (Join-Path $Source "scripts")) -or
-    -not (Test-Path (Join-Path $Source "templates"))) {
-    Write-Err "installer must run from the specforge repository root (SKILL.md, scripts, templates not found)"
+if (-not (Test-Path -LiteralPath (Join-Path $Source "SKILL.md")) -or
+    -not (Test-Path -LiteralPath (Join-Path $Source "scripts")) -or
+    -not (Test-Path -LiteralPath (Join-Path $Source "templates"))) {
+    Write-Err "missing SKILL.md, scripts, or templates under $Source"
     exit 1
 }
 
 $CursorRule = $null
+$BaseDir = $HOME
 if ($Project) {
-    if (-not (Test-Path $Project -PathType Container)) {
+    if (-not (Test-Path -LiteralPath $Project -PathType Container)) {
         Write-Err "project directory does not exist: $Project"
         exit 1
     }
-    $Project = (Resolve-Path $Project).Path
-    $AgentDirs = @(
-        (Join-Path $Project ".claude\skills\$SkillName"),
-        (Join-Path $Project ".codex\skills\$SkillName")
-    )
+    $Project = (Resolve-Path -LiteralPath $Project).Path
+    $BaseDir = $Project
     $CursorRule = Join-Path $Project ".cursor\rules\$SkillName.mdc"
-} else {
-    $AgentDirs = @(
-        (Join-Path $HOME ".claude\skills\$SkillName"),
-        (Join-Path $HOME ".codex\skills\$SkillName")
-    )
 }
+$AgentDirs = @(
+    (Join-Path $BaseDir ".claude\skills\$SkillName"),
+    (Join-Path $BaseDir ".agents\skills\$SkillName"),
+    (Join-Path $BaseDir ".codex\skills\$SkillName")
+)
 
 function Invoke-Planned([scriptblock]$Action, [string]$Description) {
     if ($DryRun) {
@@ -117,23 +120,23 @@ function Invoke-Planned([scriptblock]$Action, [string]$Description) {
 
 # --------------------------------------------------------------------------- uninstall
 if ($Uninstall) {
-    Write-Title "Uninstalling $SkillName $Version"
+    Write-Title "Uninstalling $SkillName $ReleaseVersion"
     foreach ($dir in $AgentDirs) {
-        if (Test-Path $dir) {
+        if (Test-Path -LiteralPath $dir) {
             Invoke-Planned { Remove-Item -LiteralPath $dir -Recurse -Force } "remove $dir"
             Write-Ok "removed $dir"
         } else {
             Write-Warn "not installed: $dir"
         }
     }
-    if ($CursorRule -and (Test-Path $CursorRule)) {
+    if ($CursorRule -and (Test-Path -LiteralPath $CursorRule)) {
         Invoke-Planned { Remove-Item -LiteralPath $CursorRule -Force } "remove $CursorRule"
         Write-Ok "removed $CursorRule"
     }
     if (-not $DryRun) {
         foreach ($dir in $AgentDirs) {
             $parent = Split-Path -Parent $dir
-            if ((Test-Path $parent) -and -not (Get-ChildItem -LiteralPath $parent -Force)) {
+            if ((Test-Path -LiteralPath $parent) -and -not (Get-ChildItem -LiteralPath $parent -Force)) {
                 Remove-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue
             }
         }
@@ -144,13 +147,13 @@ if ($Uninstall) {
 }
 
 # --------------------------------------------------------------------------- install
-Write-Title "Installing $SkillName $Version"
+Write-Title "Installing $SkillName $ReleaseVersion"
 Write-Step "source: $Source"
 if ($Project) { Write-Step "scope:  project -> $Project" } else { Write-Step "scope:  user (global)" }
 Write-Host ""
 
 foreach ($dir in $AgentDirs) {
-    if (Test-Path $dir) {
+    if (Test-Path -LiteralPath $dir) {
         Write-Step "updating existing install at $dir"
         Invoke-Planned { Remove-Item -LiteralPath $dir -Recurse -Force } "remove $dir"
     }
@@ -160,7 +163,7 @@ foreach ($dir in $AgentDirs) {
     Invoke-Planned { Copy-Item -LiteralPath (Join-Path $Source "templates") -Destination (Join-Path $dir "templates") -Recurse -Force } "copy templates"
     if (-not $DryRun) {
         foreach ($cache in @((Join-Path $dir "scripts\__pycache__"), (Join-Path $dir "templates\__pycache__"))) {
-            if (Test-Path $cache) { Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue }
         }
     }
     Write-Ok "installed $dir"
@@ -217,7 +220,7 @@ if (-not $DryRun) {
     if (-not $python) { $python = Get-Command python3 -ErrorAction SilentlyContinue }
     if ($python) {
         $scanner = Join-Path $installed "scripts\scan_context.py"
-        $fixture = Join-Path $Source "tests\fixtures\zero_doc_py"
+        $fixture = Join-Path $PSScriptRoot "tests\fixtures\zero_doc_py"
         & $python.Source $scanner --target $fixture --format json | Out-Null
         if ($LASTEXITCODE -eq 0) {
             Write-Ok "smoke test: scanner runs from the installed path"
@@ -243,7 +246,7 @@ if ($Project) {
 }
 Write-Host ""
 Write-Host "  Claude Code: 'Use the specforge skill to write a task spec for <task>'" -ForegroundColor DarkGray
-Write-Host "  Codex CLI:   specforge: draft a spec for <task>, then verify it" -ForegroundColor DarkGray
+Write-Host "  Codex CLI:   `$specforge Draft a spec for <task>, then verify it" -ForegroundColor DarkGray
 if ($Project) {
     Write-Host "  Cursor:      the rule is at .cursor\rules\$SkillName.mdc (alwaysApply: false)" -ForegroundColor DarkGray
 }

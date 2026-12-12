@@ -11,8 +11,9 @@
 set -euo pipefail
 
 SKILL_NAME="specforge"
-VERSION="1.0.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SKILL_DIR="$SCRIPT_DIR/skills/specforge"
+VERSION="$(tr -d '\r\n' < "$SKILL_DIR/scripts/VERSION")"
 
 # --------------------------------------------------------------------------- colors
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
@@ -33,14 +34,14 @@ usage() {
 ${BOLD}specforge${RESET} v${VERSION} — context scanner & spec verifier for AI coding agents
 
 ${BOLD}USAGE${RESET}
-  ./install.sh                          Install globally (~/.claude/skills, ~/.codex/skills)
+  ./install.sh                          Install globally (~/.claude/skills, ~/.agents/skills, ~/.codex/skills)
   ./install.sh --project <path>         Install into a repository (+ Cursor rule)
   ./install.sh --uninstall              Remove the global install
   ./install.sh --project <path> --uninstall
                                         Remove the repository install
 
 ${BOLD}OPTIONS${RESET}
-  -p, --project <path>   Repository to install into (.claude/skills, .codex/skills, .cursor/rules)
+  -p, --project <path>   Repository to install into (.claude/skills, .agents/skills, .codex/skills, .cursor/rules)
   -u, --uninstall        Remove an existing install instead of installing
   -n, --dry-run          Show what would happen without writing anything
   -h, --help             Show this help
@@ -55,7 +56,7 @@ ${BOLD}TRY IT${RESET}
   python ~/.claude/skills/${SKILL_NAME}/scripts/verify_spec.py --spec spec.md --target . --strict
 
   Claude Code:  "Use the specforge skill to write a task spec for adding refunds"
-  Codex CLI:    specforge: draft a spec for <task>, then verify it
+  Codex CLI:    \$specforge Draft a spec for <task>, then verify it
   Cursor:       @specforge write a spec for <task> (rule is installed, alwaysApply: false)
 EOF
 }
@@ -92,8 +93,8 @@ while [ $# -gt 0 ]; do
 done
 
 # --------------------------------------------------------------------------- validation
-if [ ! -f "$SCRIPT_DIR/SKILL.md" ] || [ ! -d "$SCRIPT_DIR/scripts" ] || [ ! -d "$SCRIPT_DIR/templates" ]; then
-  fail "installer must run from the specforge repository root (SKILL.md, scripts/, templates/ not found)"
+if [ ! -f "$SKILL_DIR/SKILL.md" ] || [ ! -d "$SKILL_DIR/scripts" ] || [ ! -d "$SKILL_DIR/templates" ]; then
+  fail "missing SKILL.md, scripts, or templates under $SKILL_DIR"
   exit 1
 fi
 
@@ -103,12 +104,16 @@ if [ -n "$PROJECT" ]; then
     exit 1
   fi
   PROJECT="$(cd "$PROJECT" && pwd)"
-  AGENT_DIRS=("$PROJECT/.claude/skills/$SKILL_NAME" "$PROJECT/.codex/skills/$SKILL_NAME")
   CURSOR_RULE="$PROJECT/.cursor/rules/$SKILL_NAME.mdc"
 else
-  AGENT_DIRS=("$HOME/.claude/skills/$SKILL_NAME" "$HOME/.codex/skills/$SKILL_NAME")
   CURSOR_RULE=""
 fi
+BASE_DIR="${PROJECT:-$HOME}"
+AGENT_DIRS=(
+  "$BASE_DIR/.claude/skills/$SKILL_NAME"
+  "$BASE_DIR/.agents/skills/$SKILL_NAME"
+  "$BASE_DIR/.codex/skills/$SKILL_NAME"
+)
 
 run() {
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -161,7 +166,7 @@ fi
 
 # --------------------------------------------------------------------------- install
 title "Installing ${SKILL_NAME} ${VERSION}"
-step "source: ${SCRIPT_DIR}"
+step "source: ${SKILL_DIR}"
 if [ -n "$PROJECT" ]; then
   step "scope:  project → ${PROJECT}"
 else
@@ -176,9 +181,9 @@ for dir in "${AGENT_DIRS[@]}"; do
     run rm -rf "$dir"
   fi
   run mkdir -p "$dir"
-  run cp "$SCRIPT_DIR/SKILL.md" "$dir/SKILL.md"
-  run cp -R "$SCRIPT_DIR/scripts" "$dir/scripts"
-  run cp -R "$SCRIPT_DIR/templates" "$dir/templates"
+  run cp "$SKILL_DIR/SKILL.md" "$dir/SKILL.md"
+  run cp -R "$SKILL_DIR/scripts" "$dir/scripts"
+  run cp -R "$SKILL_DIR/templates" "$dir/templates"
   run rm -rf "$dir/scripts/__pycache__" "$dir/templates/__pycache__"
   run chmod +x "$dir/scripts/scan_context.py" "$dir/scripts/verify_spec.py" 2>/dev/null || true
   ok "installed ${display}"
@@ -263,7 +268,7 @@ else
 fi
 echo
 printf "  ${DIM}Claude Code: 'Use the specforge skill to write a task spec for <task>'${RESET}\n"
-printf "  ${DIM}Codex CLI:   specforge: draft a spec for <task>, then verify it${RESET}\n"
+printf "  ${DIM}Codex CLI:   \$specforge Draft a spec for <task>, then verify it${RESET}\n"
 if [ -n "$PROJECT" ]; then
   printf "  ${DIM}Cursor:      the rule is at .cursor/rules/%s.mdc (alwaysApply: false)${RESET}\n" "$SKILL_NAME"
 fi

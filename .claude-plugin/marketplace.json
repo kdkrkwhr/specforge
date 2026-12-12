@@ -1,0 +1,14 @@
+{
+  "name": "specforge",
+  "description": "Specforge tools for drafting and verifying coding tasks.",
+  "owner": {
+    "name": "kdkrkwhr"
+  },
+  "plugins": [
+    {
+      "name": "specforge",
+      "source": "./",
+      "description": "Turn a coding request into a verified task spec or a multi-step goal."
+    }
+  ]
+}

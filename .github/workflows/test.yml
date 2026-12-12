@@ -3,6 +3,7 @@ name: tests
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -27,10 +28,15 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Match release tag to the installed version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(tr -d '\r\n' < skills/specforge/scripts/VERSION)"
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -41,16 +47,37 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Scanner smoke test
-        run: python scripts/scan_context.py --target tests/fixtures/zero_doc_py --format json > scan.json
+        run: python skills/specforge/scripts/scan_context.py --target tests/fixtures/zero_doc_py --format json > scan.json
 
       - name: Verify shipped examples (strict)
+        shell: bash
         run: |
-          python scripts/verify_spec.py --spec examples/sample_zero_doc_output.md --target tests/fixtures/zero_doc_py --strict
-          python scripts/verify_spec.py --spec examples/sample_wiki_output.md --target tests/fixtures/repo_docs_node --strict
+          python skills/specforge/scripts/verify_spec.py --spec examples/sample_zero_doc_output.md --target tests/fixtures/zero_doc_py --strict
+          python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous_goal.md --target tests/fixtures/zero_doc_py --strict
+          python skills/specforge/scripts/verify_spec.py --spec examples/sample_wiki_output.md --target tests/fixtures/repo_docs_node --strict
 
       - name: Shell installer syntax
         if: runner.os != 'Windows'
         run: bash -n install.sh
 
       - name: Assert zero third-party imports
-        run: python -c "import pathlib, re, sys; bad=[p for p in pathlib.Path('scripts').glob('*.py') if re.search(r'^(import|from)\s+(?!__future__|argparse|json|os|re|subprocess|sys|collections|datetime|pathlib|typing|tomllib|shutil|tempfile|unittest|io|textwrap)\b', p.read_text(encoding='utf-8'), re.M)]; print(bad); sys.exit(1 if bad else 0)"
+        shell: python
+        run: |
+          import ast
+          import pathlib
+          import sys
+
+          # tomllib is optional on Python 3.10 and part of the standard library since 3.11.
+          allowed = sys.stdlib_module_names | {"__future__", "tomllib"}
+          for path in pathlib.Path("skills/specforge/scripts").glob("*.py"):
+              tree = ast.parse(path.read_text(encoding="utf-8"))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Import):
+                      modules = [alias.name for alias in node.names]
+                  elif isinstance(node, ast.ImportFrom):
+                      modules = [node.module or ""]
+                  else:
+                      continue
+                  for module in modules:
+                      if module.split(".")[0] not in allowed:
+                          sys.exit(f"{path}:{node.lineno}: unexpected import {module}")

@@ -19,7 +19,7 @@ raises `ValueError` instead of silently double-refunding.
 |---|---|---|---|
 | E1 | A transfer appends two `Entry` records, `<id>-out` and `<id>-in` | `src/ledger/service.py` (`transfer()`) | high |
 | E2 | Balances are derived by summing `signed_amount()` per account, never stored | `src/ledger/service.py` (`balance()`), `src/ledger/models.py` | high |
-| E3 | `Entry` is a frozen-style dataclass with `entry_id`, `account`, `amount_cents`, `currency`, `created_at` | `src/ledger/models.py` | high |
+| E3 | `Entry` is a dataclass with `entry_id`, `account`, `amount_cents`, `currency`, `created_at` | `src/ledger/models.py` | high |
 | E4 | HTTP errors map `ValueError` → 400 and `InsufficientFunds` → 409 | `src/ledger/main.py` | high |
 | E5 | Tests are `unittest` classes and the suite is run with `python -m unittest discover -s tests -v` | `tests/test_service.py`, scanner verification table | high |
 | E6 | The service is pure: functions take and return lists, storage lives in `main.py` | `src/ledger/service.py`, `src/ledger/main.py` | medium |
@@ -68,8 +68,9 @@ raises `ValueError` instead of silently double-refunding.
 - **Files:** `src/ledger/service.py`
 - **Change:** add `refund(entries: list[Entry], entry_id: str) -> list[Entry]`. Collect the entries
   whose `entry_id` is `entry_id + "-out"` or `entry_id + "-in"`. If either is missing, raise
-  `ValueError(f"unknown transfer: {entry_id}")`. If an entry with id `entry_id + "-refund"` already
-  exists, raise `ValueError(f"already refunded: {entry_id}")`. Otherwise append two entries:
+  `ValueError(f"unknown transfer: {entry_id}")`. If either `<entry_id>-refund-out` or
+  `<entry_id>-refund-in` already exists, raise `ValueError(f"already refunded: {entry_id}")`.
+  Otherwise append two entries:
   `<entry_id>-refund-out` with the negative of the original incoming amount on the destination
   account, and `<entry_id>-refund-in` with the original amount on the source account.
 - **Why:** E1, E2, A2, A3.

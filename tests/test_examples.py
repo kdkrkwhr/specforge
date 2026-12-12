@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "scripts"
+SCRIPTS = ROOT / "skills" / "specforge" / "scripts"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(SCRIPTS))
 
@@ -31,6 +31,10 @@ class ExampleSpecTests(unittest.TestCase):
         self.assertFalse(failing, failing)
         self.assertFalse(warnings, warnings)
         self.assertTrue(result["summary"]["passed"])
+
+    def test_autonomous_goal_passes_strict(self):
+        result = self.verify(ROOT / "examples" / "sample_autonomous_goal.md", FIXTURES / "zero_doc_py")
+        self.assertTrue(result["summary"]["passed"], result["checks"])
 
     def test_wiki_example_passes_strict(self):
         result = self.verify(ROOT / "examples" / "sample_wiki_output.md", FIXTURES / "repo_docs_node")

@@ -5,12 +5,16 @@
 > and repeats until the stop conditions are met. The goal is fixed; the route is the agent's.
 > Delete this block before handing the spec to a human.
 
-## 1. North Star
+## 1. Objective
 
 {{One sentence that cannot be interpreted two ways. Example: "Every write endpoint rejects
 cross-tenant access with 403 and the conformance suite proves it."}}
 
 **Why now:** {{one or two lines of business or engineering context}}
+
+### Assumptions and evidence
+
+- {{State a claim, cite the file or command that supports it, and say what would disprove it.}}
 
 ## 2. Success Metrics
 
@@ -23,13 +27,18 @@ Machine-checkable, not adjectives. The loop runs until these hold.
 | M3 | {{latency / error rate / lint}} | {{...}} | {{command}} |
 | M4 | {{no regression}} | {{existing suite unchanged}} | {{command}} |
 
-## 3. Constraints & Invariants
+### Done Criteria
+
+- [ ] {{Run the exact command from the target root and state its expected result.}}
+- [ ] {{Give an input, expected output, and failure case that prove the change works.}}
+
+## 3. Scope and constraints
 
 Hard boundaries. Violating one invalidates the run, even if the metrics improve.
 
 - **Protected files:** {{.unity/.prefab/.mat/.asset/.meta, lockfiles, generated assets}} — read-only.
 - **Public contracts:** {{API shapes, DB schema, CLI flags}} — additive changes only.
-- **Dependencies:** no new runtime dependency unless approved in §7.
+- **Dependencies:** no new runtime dependency unless approved in §4.
 - **Style:** match surrounding code; no repo-wide reformatting.
 - **Time / budget:** {{max iterations, max runtime, max tokens}}.
 
@@ -38,7 +47,7 @@ Hard boundaries. Violating one invalidates the run, even if the metrics improve.
 | Action | Allowed without asking | Requires a checkpoint |
 |---|---|---|
 | Read any file in the repo | yes | — |
-| Add or edit tests | yes | — |
+| Add or edit tests listed in §5 | yes | — |
 | Edit source files listed in §5 | yes | — |
 | Add a dependency | no | ask |
 | Change public API / schema | no | ask |
@@ -49,14 +58,15 @@ Hard boundaries. Violating one invalidates the run, even if the metrics improve.
 Checkpoint format: one short message — what you want to do, why, what happens if declined, and
 the exact command or diff. Then **stop** until answered.
 
-## 5. Working Set
+## 5. Target Files
 
 | Path | Access | Notes |
 |---|---|---|
 | `{{src/...}}` | MODIFY | {{...}} |
-| `{{tests/...}}` | MODIFY / CREATE [NEW] | {{...}} |
+| `[NEW] {{tests/...}}` | CREATE | {{...}} |
 | `{{docs/...}}` | MODIFY | keep docs in sync |
 | `{{...}}` | READ-ONLY | {{reason}} |
+| `{{path to this goal file}}` | APPEND | §9 progress entries only |
 
 Anything not listed is out of bounds; propose an update to this table instead of editing it.
 
@@ -84,7 +94,7 @@ Ordered, each with an exit check. Do not start Mn+1 before Mn's exit check passe
 
 ## 7. Loop Protocol
 
-Repeat until every success metric in §2 holds or a stop condition in §8 triggers.
+Repeat until every metric and checklist item in §2 holds or a stop condition in §8 triggers.
 
 1. **Orient** — read the current state: `{{git status}}`, failing tests, last progress entry.
 2. **Plan** — pick the smallest change that moves one metric. Write it in the progress log first.
@@ -98,7 +108,8 @@ Repeat until every success metric in §2 holds or a stop condition in §8 trigge
 
 Stop and report when **any** of these is true:
 
-- All success metrics hold → **success**.
+- All metrics and Done Criteria in §2 hold → **success**.
+- The budget in §3 runs out → **stopped** (report completed checks and remaining work).
 - {{N}} consecutive iterations without measurable progress → **stalled** (report hypotheses).
 - A checkpoint action in §4 is required → **blocked** (ask, then wait).
 - A protected file must change → **blocked** (propose an alternative design).
@@ -118,7 +129,7 @@ Append-only. One line per iteration; the next run reads this first.
 
 When the loop ends, deliver exactly this:
 
-1. **Outcome:** success / stalled / blocked, and the metric table with actual numbers.
+1. **Outcome:** success / stopped / stalled / blocked, and the metric table with actual numbers.
 2. **What changed:** files and why, in one line each.
 3. **Evidence:** the final command outputs (not paraphrased).
 4. **What did not change:** deferred items with the reason.
