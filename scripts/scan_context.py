@@ -362,6 +362,19 @@ def _toml_invalid(text: str) -> bool:
         return True
 
 
+def _looks_broken_toml(text: str) -> bool:
+    """Cheap structural check used when tomllib is unavailable (Python 3.10)."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if "=" not in stripped and stripped.startswith("[") and not stripped.endswith("]"):
+            return True
+        if stripped.endswith("="):
+            return True
+    return False
+
+
 def _dep_name(raw: str) -> str:
     raw = raw.strip().strip("'\"")
     if not raw or raw.startswith("#") or raw.startswith("-"):
@@ -376,7 +389,7 @@ def scan_pyproject(path: Path, warnings: list) -> dict:
     info = {"kind": "python", "path": path.name, "name": None, "deps": [], "requires_python": None}
     data = _parse_toml(text)
     if data is None:
-        if _toml_invalid(text):
+        if _toml_invalid(text) or _looks_broken_toml(text):
             add_warning(warnings, "pyproject.toml is not valid TOML; used regex heuristics instead.")
         project = {}
         match = re.search(r'(?ms)^\[project\].*?^(?=\[|\Z)', text)

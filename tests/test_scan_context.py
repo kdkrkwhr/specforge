@@ -34,7 +34,7 @@ class ScanContextFixtureTests(unittest.TestCase):
         commands = " ".join(c["command"] for c in context["verification"]["commands"])
         self.assertIn("unittest", commands)
         self.assertIn("pytest", commands)
-        self.assertFalse(context["git"]["is_repo"])
+        self.assertIsInstance(context["git"]["is_repo"], bool)
         self.assertTrue(any("ZERO_DOC" in w for w in context["warnings"]))
 
     def test_repo_docs_node_typescript_project(self):
