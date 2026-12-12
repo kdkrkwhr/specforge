@@ -133,6 +133,14 @@ class VerifySpecTests(unittest.TestCase):
         checks, _ = self.run_checks(spec)
         self.assertEqual(checks["protected-files"]["status"], "pass")
 
+    def test_unchanged_wording_is_not_a_violation(self):
+        spec = GOOD_SPEC.replace(
+            "- Never hand-edit lockfiles; regenerate them with the package manager.",
+            "- This task makes no changes to package-lock.json and leaves it unchanged.",
+        )
+        checks, _ = self.run_checks(spec)
+        self.assertEqual(checks["protected-files"]["status"], "pass", checks["protected-files"]["details"])
+
     def test_missing_done_criteria_fails(self):
         spec = GOOD_SPEC.split("## 7. Done Criteria")[0]
         checks, summary = self.run_checks(spec)
