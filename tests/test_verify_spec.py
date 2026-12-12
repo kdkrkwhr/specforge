@@ -111,6 +111,37 @@ class VerifySpecTests(unittest.TestCase):
         self.assertEqual(checks["path-existence"]["status"], "pass")
         self.assertGreaterEqual(checks["path-existence"]["metrics"]["new_marked"], 1)
 
+    def test_new_marker_only_applies_to_the_declared_path(self):
+        for line in (
+            "Edit `src/ledger/services.py` and add `[NEW] tests/test_extra.py`.",
+            "Create `tests/test_extra.py` using `src/ledger/services.py`.",
+            "[NEW] `tests/test_extra.py` checks `src/ledger/services.py`.",
+            "| `tests/test_extra.py` | CREATE [NEW] | exercise `src/ledger/services.py` |",
+        ):
+            with self.subTest(line=line):
+                checks, summary = self.run_checks(GOOD_SPEC + "\n" + line, strict=True)
+                self.assertFalse(summary["passed"])
+                finding = checks["path-existence"]
+                self.assertEqual(finding["metrics"]["missing"], 1)
+                self.assertIn("src/ledger/services.py", finding["details"][0])
+
+    def test_paths_resolve_only_in_target(self):
+        external = self.tmp / "docs"
+        external.mkdir()
+        (self.tmp / "outside.py").touch()
+        (external / "local.py").touch()
+        for path in ("outside.py", "local.py", "../outside.py"):
+            with self.subTest(path=path):
+                text = GOOD_SPEC + f"\nEdit `{path}`.\n"
+                spec = self.write_spec(text, "docs/work.md")
+                checks = verify_spec.run_checks(spec, self.target, text)
+                self.assertFalse(verify_spec.summarize(checks, strict=True)["passed"])
+
+    def test_new_declaration_applies_to_later_references(self):
+        text = GOOD_SPEC + "\nRead `tests/test_refund.py` after the change.\n"
+        _, summary = self.run_checks(text, strict=True)
+        self.assertTrue(summary["passed"])
+
     def test_new_files_section_is_exempt(self):
         spec = GOOD_SPEC.replace("| `[NEW] tests/test_refund.py` | CREATE | cover refund rules |", "| `tests/test_refund.py` | CREATE | cover refund rules |")
         checks, summary = self.run_checks(spec)
@@ -157,6 +188,21 @@ class VerifySpecTests(unittest.TestCase):
         checks, summary = self.run_checks(spec)
         self.assertEqual(checks["verification-commands"]["status"], "fail")
         self.assertFalse(summary["passed"])
+
+    def test_mentions_are_not_commands(self):
+        for mention in ("we do not use pytest", "pytest is installed", "pytest.ini", "# npm test"):
+            with self.subTest(mention=mention):
+                text = GOOD_SPEC.replace("python -m unittest discover -s tests -v", mention)
+                checks, _ = self.run_checks(text, strict=True)
+                self.assertEqual(checks["verification-commands"]["status"], "fail")
+        for mention in ("We use `pytest`.", "Never run `pytest -q`.", "This project uses pytest."):
+            with self.subTest(mention=mention):
+                self.assertEqual(verify_spec.check_verification_commands(mention)["status"], "fail")
+
+    def test_inline_fenced_and_standalone_commands(self):
+        for text in ("Run `pytest` now.", "```sh\n$ pytest -q\n```", "npm test", "./gradlew test"):
+            with self.subTest(text=text):
+                self.assertEqual(verify_spec.check_verification_commands(text)["status"], "pass")
 
     def test_vague_terms_warn_and_strict_fails(self):
         spec = GOOD_SPEC.replace("Add a refund operation", "적절히 Add a refund operation")

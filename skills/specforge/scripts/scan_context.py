@@ -1075,13 +1075,15 @@ def scan_git(root: Path, warnings: list) -> dict:
     _, branch = _git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
     _, head = _git(root, ["rev-parse", "--short", "HEAD"])
     _, toplevel = _git(root, ["rev-parse", "--show-toplevel"])
-    _, log = _git(root, ["log", "-5", "--pretty=%h%x1f%ad%x1f%s", "--date=short"])
+    # Keep contributor-supplied commit messages out of the agent's context.
+    _, log = _git(root, ["log", "-5", "--pretty=%h%x1f%ad", "--date=short"])
     _, status = _git(root, ["status", "--porcelain"])
     commits = []
     for line in log.splitlines():
         parts = line.split("\x1f")
-        if len(parts) == 3:
-            commits.append({"sha": parts[0], "date": parts[1], "subject": parts[2][:160]})
+        if len(parts) == 2:
+            # Preserve the string field for existing JSON consumers.
+            commits.append({"sha": parts[0], "date": parts[1], "subject": ""})
     repo_root = rel_posix(Path(toplevel), root) if toplevel else "."
     return {
         "is_repo": True,
@@ -1369,7 +1371,7 @@ def render_markdown(context: dict) -> str:
     if git_info["is_repo"]:
         lines.append(f"- Branch: `{git_info['branch']}` · HEAD: `{git_info['head']}` · dirty files: {git_info['dirty_files']}")
         for commit in git_info["recent_commits"]:
-            lines.append(f"  - `{commit['sha']}` {commit['date']} — {commit['subject']}")
+            lines.append(f"  - `{commit['sha']}` {commit['date']}")
     else:
         lines.append("- Not a git repository (or git is unavailable); no history to ground against.")
     lines.append("")

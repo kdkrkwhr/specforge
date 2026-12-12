@@ -186,7 +186,12 @@ class ScanContextFixtureTests(unittest.TestCase):
             self.assertTrue(context["git"]["is_repo"])
             self.assertEqual(context["git"]["branch"], "main")
             self.assertEqual(len(context["git"]["recent_commits"]), 1)
-            self.assertIn("initial fixture", context["git"]["recent_commits"][0]["subject"])
+            commit = context["git"]["recent_commits"][0]
+            self.assertEqual(commit["sha"], context["git"]["head"])
+            self.assertRegex(commit["date"], r"^\d{4}-\d{2}-\d{2}$")
+            self.assertEqual(commit["subject"], "")
+            self.assertNotIn("initial fixture", json.dumps(context))
+            self.assertNotIn("initial fixture", scan_context.render_markdown(context))
 
 
 class ScanContextCliTests(unittest.TestCase):

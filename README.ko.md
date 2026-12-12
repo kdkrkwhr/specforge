@@ -11,9 +11,11 @@
 Specforge가 코드와 문서를 스캔하면 에이전트가 그 근거로 작업지시서를 작성합니다.
 구현에 들어가기 전에 검증기가 없는 파일 경로, 보호 파일 수정 지시, 빠진 완료 기준을 찾아냅니다.
 
-[빠른 설치](#빠른-설치) · [데모 따라 하기](#데모-따라-하기) · [GPT-6.3 Astra Persistent Mode와 Claude Code 목표 설정](#장기-작업-목표-설정) · [CLI](#cli-사용법)
+[빠른 설치](#빠른-설치) · [작업지시서 작성](#한-줄-요청으로-작업지시서-작성하기) · [검증 데모](#데모-따라-하기) · [GPT-6.3 Astra Persistent Mode와 Claude Code 목표 설정](#장기-작업-목표-설정) · [CLI](#cli-사용법)
 
-![검증기가 60번째 줄의 services.py를 찾지 못해 88점으로 실패합니다. service.py로 고치면 100점으로 통과합니다.](docs/verify-refund.gif)
+![Unity 프로젝트의 문서와 보호 파일을 확인한 뒤 작업지시서를 검증하는 터미널 데모](docs/specforge-demo-ko.gif)
+
+*Unity 프로젝트를 가정한 시연 화면입니다. 배포 버전은 [최신 릴리스](https://github.com/kdkrkwhr/specforge/releases/latest)에서 확인하세요.*
 
 ## 빠른 설치
 
@@ -48,16 +50,27 @@ Cursor 규칙이 필요하거나 직접 설치하려면 [저장소의 설치 스
 | Codex CLI | `$specforge 환불 작업지시서를 작성해 줘. 잔액 계산의 근거와 중복 환불 테스트를 포함해 줘.` |
 | Cursor 프로젝트 규칙 | `@specforge 환불 작업지시서에 수정할 파일과 결과를 확인할 명령을 적어 줘.` |
 
-**“환불 기능 추가해 줘”가 어떻게 달라질까요?** 예제 원장은 거래 내역을 합산해 잔액을 계산합니다.
-환불 시 어떤 기록을 남길지, 같은 환불 요청이 다시 들어오면 어떻게 처리할지 정해야 합니다.
+### 한 줄 요청으로 작업지시서 작성하기
 
-| 구현 전에 정할 내용 | [검증을 통과한 환불 작업지시서](examples/sample_zero_doc_output.md)의 답 |
-|---|---|
-| 어디를 수정하나요? | `src/ledger/service.py`를 수정하고 `[NEW] tests/test_refund.py`를 만듭니다. |
-| 어떤 가정을 확인해야 하나요? | 전액 환불만 지원한다고 가정하고 원래 거래 내역은 보존합니다. |
-| 언제 완료로 보나요? | 두 계좌의 잔액이 이체 전으로 돌아오고 중복 환불 시 `ValueError`가 발생해야 합니다. 테스트 6개가 모두 통과해야 합니다. |
+예제 원장은 거래 내역을 합산해 잔액을 계산합니다. 에이전트는 이 코드를 읽고 원거래를 보존하는 환불 방식을 제안합니다.
+전액 환불만 지원할지는 구현 전에 확인할 가정으로 남깁니다. [한국어 작업지시서 전문](examples/sample_zero_doc_output.ko.md)
+
+![환불 요청에서 출발해 잔액 계산 근거와 가정, 대상 파일, 중복 환불 테스트를 refund.md에 작성하는 과정](docs/draft-ko.gif)
+
+### 문서에서 구현 조건 찾기
+
+주문 취소 사유를 추가하려면 기존 API 응답과 배송 후 취소 규칙을 지켜야 합니다.
+에이전트는 각 조건 옆에 근거 문서를 적고, 사유를 생략한 경우와 배송이 시작된 경우를 테스트에 포함합니다.
+[주문 취소 작업지시서](examples/sample_wiki_output.md)
+
+![AGENTS.md의 호환성 규칙과 아키텍처 문서의 HTTP 409 규칙을 주문 취소 작업지시서에 인용하는 과정](docs/sources-ko.gif)
 
 ## 장기 작업 목표 설정
+
+[환불 목표 파일](examples/sample_autonomous_goal.md)은 기존 테스트 3개에서 시작해 잔액 복원, 중복 환불 거절, 잘못된 ID 거절을 차례로 검증합니다.
+각 단계의 통과 조건과 작업을 멈출 조건을 함께 적어 두세요.
+
+![기존 테스트 3개에서 목표 6개까지 단계별 검증과 중단 조건을 GOAL.md에 작성하는 과정](docs/goal-ko.gif)
 
 ### GPT-6.3 Astra Persistent Mode (`/goal`)
 
@@ -73,7 +86,6 @@ Cursor 규칙이 필요하거나 직접 설치하려면 [저장소의 설치 스
 ### Claude Code 자율 작업
 
 `/specforge:specforge`로 목표 파일을 준비한 뒤 `/goal`에 완료 조건을 적으세요.
-[환불 예제](examples/sample_autonomous_goal.md)는 기존 테스트 3개에 새 테스트 3개를 더합니다.
 예시의 24시간은 작업지시서에 정한 시간 상한입니다. [Claude Code 명령 안내](https://code.claude.com/docs/en/commands)
 
 ```text
@@ -81,6 +93,8 @@ Cursor 규칙이 필요하거나 직접 설치하려면 [저장소의 설치 스
 ```
 
 ## 데모 따라 하기
+
+![검증기가 60번째 줄의 services.py를 찾지 못해 88점으로 실패합니다. service.py로 고치면 100점으로 통과합니다.](docs/verify-refund.gif)
 
 예제 프로젝트가 저장소에 포함되어 있습니다. 빈 작업 폴더에서 아래 명령을 실행하세요.
 
@@ -105,7 +119,7 @@ python skills/specforge/scripts/verify_spec.py --spec refund.md --target tests/f
 
 | 근거 | 작업지시서 작성 방법 |
 |---|---|
-| `ZERO_DOC` | [코드와 테스트](skills/specforge/templates/zero_doc_spec.md)를 근거로 동작을 설명하고 가정과 확인 방법을 적습니다. [Python 예제](examples/sample_zero_doc_output.md) |
+| `ZERO_DOC` | [코드와 테스트](skills/specforge/templates/zero_doc_spec.md)를 근거로 동작을 설명하고 가정과 확인 방법을 적습니다. [Python 예제](examples/sample_zero_doc_output.ko.md) |
 | `REPO_DOCS` | [문서 기반 템플릿](skills/specforge/templates/wiki_grounded_spec.md)에 파일 경로와 섹션 제목을 인용합니다. [TypeScript 주문 취소 예제](examples/sample_wiki_output.md) |
 | `EXTERNAL_SSOT` | 각 요구사항에 위키 URL과 리비전을 적고 현재 코드와의 차이를 기록합니다. |
 | 여러 단계의 작업 | 같은 근거를 [목표 템플릿](skills/specforge/templates/autonomous_goal.md)에 담고 단계별 검증 방법과 작업 한도를 정합니다. |
@@ -133,6 +147,8 @@ Unity에서 2단 점프를 추가하는 경우 [Unity 예제 프로젝트](tests
 
 ## CLI 사용법
 
+Git 이력에는 최근 커밋의 ID와 날짜를 표시합니다. JSON의 `subject` 값은 빈 문자열입니다.
+
 저장소 루트에서 실행하세요. 두 도구 모두 `--format markdown`(기본값), `--format json`, `--version`, `--help`를 지원합니다.
 Python 3.10 이상을 `python3`로 실행하는 환경에서는 명령 앞의 `python`을 바꾸세요.
 
@@ -151,7 +167,7 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 
 | 항목 | 발견하는 문제 |
 |---|---|
-| `path-existence` | 참조한 경로가 없고 `[NEW]` 표시도 없음 |
+| `path-existence` | 대상 프로젝트에 경로가 없고 `[NEW]` 표시도 없음 |
 | `protected-files` | 엔진 에셋이나 잠금 파일을 직접 수정하라는 지시 |
 | `done-criteria` | 완료 기준이 빠졌거나 확인하기 어려울 정도로 내용이 부족함 |
 | `verification-commands` | `pytest`, `npm test`, `Unity -batchmode` 등 검증기가 인식하는 명령이 없음 |
@@ -165,6 +181,6 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 
 저장소 루트에서 `python -m unittest discover -s tests -v`를 실행하세요.
 [CI](.github/workflows/test.yml)는 Ubuntu·Windows·macOS에서 Python 3.10과 3.12로 테스트하며,
-각 운영체제의 Bash 또는 PowerShell 설치 과정과 예제 3개의 엄격 모드 통과 여부를 확인합니다.
+각 운영체제의 Bash 또는 PowerShell 설치 과정과 한·영 예제의 엄격 모드 통과 여부를 확인합니다.
 
 [MIT](LICENSE) © 2026 kdkrkwhr

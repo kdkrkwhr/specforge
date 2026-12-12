@@ -25,12 +25,10 @@ class ExampleSpecTests(unittest.TestCase):
         return {"checks": checks, "summary": verify_spec.summarize(checks, strict)}
 
     def test_zero_doc_example_passes_strict(self):
-        result = self.verify(ROOT / "examples" / "sample_zero_doc_output.md", FIXTURES / "zero_doc_py")
-        failing = [c for c in result["checks"] if c["status"] == "fail"]
-        warnings = [c for c in result["checks"] if c["status"] == "warn"]
-        self.assertFalse(failing, failing)
-        self.assertFalse(warnings, warnings)
-        self.assertTrue(result["summary"]["passed"])
+        for filename in ("sample_zero_doc_output.md", "sample_zero_doc_output.ko.md"):
+            with self.subTest(filename=filename):
+                result = self.verify(ROOT / "examples" / filename, FIXTURES / "zero_doc_py")
+                self.assertTrue(result["summary"]["passed"], result["checks"])
 
     def test_autonomous_goal_passes_strict(self):
         result = self.verify(ROOT / "examples" / "sample_autonomous_goal.md", FIXTURES / "zero_doc_py")

@@ -11,9 +11,11 @@
 Specforge scans code and docs, guides the agent through a Markdown template, then flags missing paths,
 protected-file edits and gaps in the acceptance criteria before implementation.
 
-[Install](#quick-start) · [Try the demo](#reproduce-the-demo) · [GPT-6.3 Astra Persistent Mode and Claude Code goals](#long-running-goals) · [CLI](#cli-reference)
+[Install](#quick-start) · [Draft a spec](#from-one-request-to-a-task-spec) · [Verify it](#reproduce-the-demo) · [GPT-6.3 Astra Persistent Mode and Claude Code goals](#long-running-goals) · [CLI](#cli-reference)
 
-![The verifier flags services.py on line 60. Correcting it to service.py changes FAIL 88/100 to PASS 100/100.](docs/verify-refund.gif)
+![A Unity project scan identifies repository docs and protected assets before the agent verifies a task spec.](docs/specforge-demo-en.gif)
+
+*Illustrative Unity session. See the [latest release](https://github.com/kdkrkwhr/specforge/releases/latest) for the current version.*
 
 ## Quick start
 
@@ -48,16 +50,28 @@ Start a new session in the target repository if the skill list is cached.
 | Codex CLI | `$specforge Write a refund spec. Cite the balance calculation and test a second refund.` |
 | Cursor project rule | `@specforge Draft a refund spec. List allowed files and the command that proves the change.` |
 
-**What changes when you ask for “add refunds”?** In the sample ledger, balances come from entries.
-The agent needs to decide which entries to create and how to handle a repeated request.
+### From one request to a task spec
 
-| Question | Answer in the [verified refund spec](examples/sample_zero_doc_output.md) |
-|---|---|
-| Where does the change belong? | Modify `src/ledger/service.py` and create `[NEW] tests/test_refund.py`. |
-| Which decision needs confirmation? | The spec assumes full refunds and preserves the original entries. |
-| What counts as done? | Both balances return to their initial values. A second refund raises `ValueError`. Six tests must pass. |
+The ledger sums entries to calculate each balance. The agent reads that code and proposes
+offsetting entries so the original transfer stays in the ledger. It flags full refunds as an
+assumption for the owner to confirm. [Read the refund spec](examples/sample_zero_doc_output.md)
+
+![The agent turns a refund request into refund.md with evidence, assumptions, target files and a repeat-refund test.](docs/draft-en.gif)
+
+### Trace requirements to repository docs
+
+An order cancellation reason affects two existing contracts. The agent cites the API compatibility
+rule in `AGENTS.md` and the shipping cutoff in the architecture guide, then specifies tests for
+omitted reasons and shipped orders. [Read the cancellation spec](examples/sample_wiki_output.md)
+
+![The agent cites AGENTS.md and the cancellation window to specify an optional field and an HTTP 409 test.](docs/sources-en.gif)
 
 ## Long-running goals
+
+The [refund goal](examples/sample_autonomous_goal.md) starts with three existing tests.
+Each milestone adds one case. The goal defines what to check and when the agent should stop.
+
+![The agent drafts GOAL.md with test targets of four, five and six passing tests and explicit stop conditions.](docs/goal-en.gif)
 
 ### GPT-6.3 Astra Persistent Mode (`/goal`)
 
@@ -74,14 +88,15 @@ Ask `$specforge` to draft and strictly verify `GOAL.md` first. Review it, then r
 ### Claude Code autonomous work
 
 Ask `/specforge:specforge` to prepare the goal. In Claude Code, `/goal` accepts a completion condition.
-For the [sample refund goal](examples/sample_autonomous_goal.md), the baseline is three tests and the
-target is six. The 24-hour limit is a budget in the instructions. [Claude Code commands](https://code.claude.com/docs/en/commands)
+The 24-hour limit is a budget in the instructions. [Claude Code commands](https://code.claude.com/docs/en/commands)
 
 ```text
 /goal Follow GOAL.md until all six ledger tests pass and the refund checks hold. Respect the file and time limits in the goal and report the final test output.
 ```
 
 ## Reproduce the demo
+
+![The verifier flags services.py on line 60. Correcting it to service.py changes FAIL 88/100 to PASS 100/100.](docs/verify-refund.gif)
 
 Run these commands from a fresh checkout. The included fixtures make the demo independent of your own project.
 
@@ -135,6 +150,8 @@ With a direct Claude Code skill install, invoke `/specforge`.
 
 ## CLI reference
 
+The scan includes recent commit IDs and dates. The JSON `subject` field is an empty string.
+
 Run these commands from the checkout. Both accept `--format markdown` (default), `--format json`,
 `--version` and `--help`. Use `python3` if that is the Python 3.10+ executable on your system.
 
@@ -153,7 +170,7 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 
 | Check | Finding |
 |---|---|
-| `path-existence` | A referenced project path is missing and lacks a `[NEW]` marker. |
+| `path-existence` | A referenced path is missing from the target project and lacks a `[NEW]` marker. |
 | `protected-files` | An instruction asks for a direct edit to an engine asset or lockfile. |
 | `done-criteria` | Completion criteria are missing or too thin to check. |
 | `verification-commands` | The spec lacks a recognized command such as `pytest`, `npm test` or `Unity -batchmode`. |
@@ -166,7 +183,7 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 ## Development
 
 Run `python -m unittest discover -s tests -v` from the repository root. [CI](.github/workflows/test.yml)
-exercises Bash or PowerShell installation, checks the three examples in strict mode and tests
+exercises Bash or PowerShell installation, checks the shipped examples in strict mode and tests
 Python 3.10 and 3.12 on Ubuntu, Windows and macOS.
 
 [MIT](LICENSE) © 2026 kdkrkwhr
