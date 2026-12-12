@@ -1,0 +1,56 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.12"]
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Show environment
+        run: python -c "import platform, sys; print(sys.version); print(platform.platform())"
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Scanner smoke test
+        run: python scripts/scan_context.py --target tests/fixtures/zero_doc_py --format json > scan.json
+
+      - name: Verify shipped examples (strict)
+        run: |
+          python scripts/verify_spec.py --spec examples/sample_zero_doc_output.md --target tests/fixtures/zero_doc_py --strict
+          python scripts/verify_spec.py --spec examples/sample_wiki_output.md --target tests/fixtures/repo_docs_node --strict
+
+      - name: Shell installer syntax
+        if: runner.os != 'Windows'
+        run: bash -n install.sh
+
+      - name: Assert zero third-party imports
+        run: python -c "import pathlib, re, sys; bad=[p for p in pathlib.Path('scripts').glob('*.py') if re.search(r'^(import|from)\s+(?!__future__|argparse|json|os|re|subprocess|sys|collections|datetime|pathlib|typing|tomllib|shutil|tempfile|unittest|io|textwrap)\b', p.read_text(encoding='utf-8'), re.M)]; print(bad); sys.exit(1 if bad else 0)"
