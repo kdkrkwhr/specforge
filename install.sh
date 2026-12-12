@@ -191,7 +191,7 @@ if [ -n "$CURSOR_RULE" ]; then
     {
       cat <<'MDC'
 ---
-description: specforge — compile repository context, local docs, or a team wiki into an executable, verified task specification for an AI coding agent
+description: specforge - compile repository context, local docs, or a team wiki into an executable, verified task specification for an AI coding agent
 globs:
 alwaysApply: false
 ---
