@@ -20,6 +20,68 @@ import scan_context  # noqa: E402
 
 
 class ScanContextFixtureTests(unittest.TestCase):
+    def test_workspace_keeps_each_command_in_its_own_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(FIXTURES / "zero_doc_py", root / "services/api")
+            shutil.copytree(FIXTURES / "repo_docs_node", root / "apps/웹 client")
+            shutil.copytree(FIXTURES / "repo_docs_node", root / "apps/admin")
+            shutil.copytree(FIXTURES / "repo_docs_node", root / "node_modules/ignored")
+            for path, content in (("go/go.mod", "module example.test/svc\ngo 1.22"),
+                                  ("tools/tool/Cargo.toml", '[package]\nname = "demo"'),
+                                  ("server/pom.xml", "<project/>"),
+                                  ("desktop/Desk.csproj", "<Project/>")):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(content, encoding="utf-8")
+            ctx = scan_context.build_context(root)
+            pairs = {(c.get("cwd", "."), c["command"]) for c in ctx["verification"]["commands"]}
+            for expected in [("apps/웹 client", "npm test"), ("apps/admin", "npm test"),
+                             ("services/api", "python -m unittest discover -s tests -v"),
+                             ("go", "go test ./..."), ("tools/tool", "cargo test"),
+                             ("server", "mvn -q test"), ("desktop", "dotnet build")]:
+                self.assertIn(expected, pairs)
+            self.assertNotIn((".", "npm test"), pairs)
+            self.assertNotIn(("node_modules/ignored", "npm test"), pairs)
+            self.assertIn("apps/웹 client/AGENTS.md", ctx["docs"]["agent_instructions"])
+            self.assertIn("services/api/pyproject.toml", [m["path"] for m in ctx["identity"]["manifests"]])
+            self.assertIn("apps/admin/package-lock.json", [m["path"] for m in ctx["guardrails"]["lock_files"]])
+            self.assertIn("apps/웹 client", scan_context.render_markdown(ctx))
+            self.assertEqual(ctx["summary"]["verification_command_count"], len(pairs))
+
+    def test_python_commands_match_the_discovered_test_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").touch()
+            self.assertFalse(scan_context.build_context(root)["verification"]["commands"])
+            (root / "test").mkdir()
+            (root / "test/test_app.py").touch()
+            ctx = scan_context.build_context(root)
+            self.assertEqual(ctx["verification"]["commands"][0]["command"], "python -m unittest discover -s test -v")
+
+    @unittest.skipUnless(shutil.which("npm"), "npm is optional")
+    def test_python_and_node_checks_run_from_the_scanned_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(FIXTURES / "zero_doc_py", root / "services/api")
+            web = root / "apps/web client"
+            web.mkdir(parents=True)
+            (web / "package.json").write_text('{"private":true,"scripts":{"test":"node check.js"}}', encoding="utf-8")
+            (web / "check.js").write_text(
+                "require('node:assert/strict').equal(process.cwd().split(require('node:path').sep).pop(), 'web client');"
+                "console.log('client passed');", encoding="utf-8"
+            )
+            ctx = scan_context.build_context(root)
+            # Run only these two known fixture commands, never arbitrary scan output.
+            by_command = {row["command"]: row["cwd"] for row in ctx["verification"]["commands"]}
+            py = ["-m", "unittest", "discover", "-s", "tests", "-v"]
+            for key, argv, marker in (
+                ("python " + " ".join(py), [sys.executable, *py], "Ran 3 tests"),
+                ("npm test", [shutil.which("npm"), "test"], "client passed"),
+            ):
+                result = subprocess.run(argv, cwd=root / by_command[key], capture_output=True, timeout=45)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(marker.encode(), result.stdout + result.stderr)
+
     def test_zero_doc_python_project(self):
         context = scan_context.build_context(FIXTURES / "zero_doc_py")
 
@@ -81,6 +143,56 @@ class ScanContextFixtureTests(unittest.TestCase):
             self.assertIn(pattern, context["guardrails"]["protected_patterns"])
         commands = " ".join(c["command"] for c in context["verification"]["commands"])
         self.assertIn("Unity -batchmode", commands)
+
+    def test_nested_unity_preserves_host_and_uses_repo_relative_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(FIXTURES / "zero_doc_py", root, dirs_exist_ok=True)
+            project = root / "unity"
+            shutil.copytree(FIXTURES / "unity_project", project)
+            (project / "Packages/packages-lock.json").write_text("{}", encoding="utf-8")
+            (project / "README.md").write_text("# Editor", encoding="utf-8")
+            ctx = scan_context.build_context(root, max_depth=1)
+            self.assertEqual(ctx["identity"]["name"], "ledger-service")
+            engine = ctx["identity"]["game_engine"]
+            self.assertIsNotNone(engine)
+            self.assertEqual(engine["project_path"], "unity")
+            self.assertEqual(engine["version"], "2022.3.16f1")
+            self.assertEqual(engine["evidence"], ["unity/ProjectSettings/ProjectVersion.txt"])
+            self.assertIn("unity/Assets/Scripts", ctx["identity"]["entry_points"])
+            self.assertIn("unity/README.md", [s["path"] for s in ctx["docs"]["sources"]])
+            self.assertEqual(ctx["docs"]["recommended_branch"], "REPO_DOCS")
+            self.assertIn(".prefab", ctx["guardrails"]["protected_patterns"])
+            self.assertIn("unity/Packages/packages-lock.json", [s["path"] for s in ctx["guardrails"]["lock_files"]])
+            commands = ctx["verification"]["commands"]
+            self.assertTrue(any("unittest" in c["command"] for c in commands))
+            compile_cmd = next(c for c in commands if c["kind"] == "compile")
+            self.assertIn("-projectPath unity ", compile_cmd["command"])
+            self.assertEqual(compile_cmd["source"], engine["evidence"][0])
+
+    def test_unity_discovery_ignores_caches_and_does_not_guess_between_projects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("Library", "My Game", ".backup"):
+                shutil.copytree(FIXTURES / "unity_project", root / name)
+            ctx = scan_context.build_context(root)
+            self.assertIn('-projectPath "My Game"', ctx["verification"]["commands"][0]["command"])
+            shutil.copytree(FIXTURES / "unity_project", root / "Second")
+            ctx = scan_context.build_context(root)
+            self.assertTrue(any("Multiple Unity" in w for w in ctx["warnings"]))
+            self.assertFalse(any("-projectPath" in c["command"] for c in ctx["verification"]["commands"]))
+            shutil.copytree(FIXTURES / "unity_project", root, dirs_exist_ok=True)
+            ctx = scan_context.build_context(root)
+            self.assertEqual(ctx["identity"]["name"], "SkyRunner")
+            self.assertIn("-projectPath . ", ctx["verification"]["commands"][0]["command"])
+
+    def test_unsafe_unity_directory_is_not_interpolated_into_a_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(FIXTURES / "unity_project", root / "game$example")
+            ctx = scan_context.build_context(root)
+            self.assertFalse(any("-projectPath" in c["command"] for c in ctx["verification"]["commands"]))
+            self.assertIn(".meta", ctx["guardrails"]["protected_patterns"])
 
     def test_topology_excludes_noise_directories(self):
         with tempfile.TemporaryDirectory() as temp:

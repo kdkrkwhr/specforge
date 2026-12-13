@@ -4,6 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/kdkrkwhr/specforge)](https://github.com/kdkrkwhr/specforge/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Install via Skills.sh](https://img.shields.io/badge/Skills.sh-Install-24292f)](https://www.skills.sh/kdkrkwhr/specforge/specforge)
 
 **English** · [한국어](README.ko.md)
 
@@ -127,9 +128,43 @@ so reviewers can resolve them before work begins.
 | `EXTERNAL_SSOT` | Cite the wiki URL and revision for each requirement. Flag conflicts with current code. |
 | Multiple milestones | Use the [goal template](skills/specforge/templates/autonomous_goal.md) with the same evidence, a budget and a check for each milestone. |
 
-For a Unity double jump, scan the [Unity fixture](tests/fixtures/unity_project). The scan identifies
-engine-managed assets and suggests a batch compile. The agent can scope the change to runtime C#
-and keep prefab and scene files read-only.
+## Working across projects
+
+Ask the agent to scan the repository root and name the working directory for each check.
+Try it on the bundled projects from the Specforge checkout.
+
+```bash
+python skills/specforge/scripts/scan_context.py --target tests/fixtures
+```
+
+| Run from | Example check | What it checks |
+|---|---|---|
+| `zero_doc_py` | `python -m unittest discover -s tests -v` | Ledger behavior |
+| `repo_docs_node` | `npm test` | Order tests, with the project's dev dependencies installed |
+
+**Run from** is relative to the scan target. JSON exposes it as `verification.commands[].cwd`.
+Keep paths in the spec relative to that same target, including source references like
+`zero_doc_py/src/ledger/service.py:1`. The scanner suggests commands. Review them before execution.
+
+Discovery covers up to 32 project folders within the first two directory levels, subject to
+`--max-depth` and the directory listing limit. It recognizes Python, Node, Go, Rust, Java,
+.NET and Unity project markers. For deeper layouts or other stacks, target the relevant folder
+directly and use its build instructions and CI as evidence.
+
+### Unity double jump
+
+The [spec](examples/sample_unity_output.md) limits the player to two jumps until landing.
+The [implementation and Play Mode check](examples/unity) exercise a wall contact and a second
+jump sequence after landing. From the checkout root, validate the spec with Python alone.
+
+```bash
+python skills/specforge/scripts/verify_spec.py --spec examples/sample_unity_output.md --target tests/fixtures/unity_project --strict
+```
+
+For the optional physics check, set `UNITY_EDITOR` to the full path of a licensed Unity Editor
+and run `python examples/unity/run_checks.py`. The runner creates a temporary project and
+expects `JumpChecks PASS 7/7`. Add `--before` to reproduce the third-jump failure.
+The scan fixture records 2022.3.16f1. The separate Play Mode check was run on 6000.3.30f1.
 
 ## Bundled installers
 

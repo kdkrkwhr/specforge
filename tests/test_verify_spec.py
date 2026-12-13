@@ -106,6 +106,52 @@ class VerifySpecTests(unittest.TestCase):
         self.assertEqual(checks["path-existence"]["status"], "fail")
         self.assertIn("nonexistent.py", " ".join(checks["path-existence"]["details"]))
 
+    def test_unity_prefix_is_a_folder_even_when_it_is_also_a_command(self):
+        for name in ("unity/Assets/Missing.cs", "Unity/Assets/My Scripts/Missing.cs",
+                     r"unity\Assets\Missing.cs:32", "go/pkg/missing.go:10-12"):
+            with self.subTest(name=name):
+                checks, summary = self.run_checks(GOOD_SPEC + f"\nEdit `{name}`.", strict=True)
+                self.assertFalse(summary["passed"])
+                self.assertEqual(checks["path-existence"]["status"], "fail")
+
+    def test_source_citations_resolve_against_real_files(self):
+        text = "`src/ledger/service.py:1`, `src/ledger/models.py:1-2`, `src/ledger/models.py#L1`"
+        result = verify_spec.check_paths(text, self.target, self.tmp)
+        self.assertEqual(result["status"], "pass", result)
+        self.assertEqual(result["metrics"]["checked"], 3)
+        self.assertEqual(verify_spec.check_paths("`src/ledger/missing.py:13`", self.target, self.tmp)["status"], "fail")
+
+    def test_unity_batch_commands_do_not_count_as_paths(self):
+        for cmd in ("Unity -batchmode -projectPath .", "Unity.exe -batchmode -quit",
+                    "& $env:UNITY_EDITOR -batchmode -nographics -projectPath unity",
+                    '"$UNITY_EDITOR" -batchmode -projectPath "My Game"'):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(verify_spec.check_verification_commands(cmd)["status"], "pass")
+                self.assertEqual(list(verify_spec.path_references(f"`{cmd}`")), [])
+        for prose in ("we use Unity -batchmode", "Unity is installed", "& $env:UNITY_EDITOR"):
+            self.assertEqual(verify_spec.check_verification_commands(prose)["status"], "fail")
+
+    def test_unity_package_lock_is_protected(self):
+        path = "`unity/Packages/packages-lock.json`"
+        self.assertEqual(verify_spec.check_protected_files("Modify " + path)["status"], "fail")
+        self.assertEqual(verify_spec.check_protected_files("Never edit " + path)["status"], "pass")
+
+    def test_international_paths_and_commands(self):
+        names = ("Web App/src/client.ts", "工具/設定", "café/écriture.py", "데이터/표 1.csv")
+        for name in names:
+            with self.subTest(name=name):
+                ref = f"`{name}`"
+                self.assertEqual(verify_spec.check_paths(ref, self.target, self.tmp)["status"], "fail")
+                file = self.target / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+                self.assertEqual(verify_spec.check_paths(ref, self.target, self.tmp)["status"], "pass")
+        for command in ("node --test", "go test ./...", "npm test", "cargo test", "mvn -q test",
+                        "./gradlew test", "dotnet build", "python -m unittest discover -s test -v"):
+            with self.subTest(command=command):
+                self.assertEqual(verify_spec.check_verification_commands(command)["status"], "pass")
+                self.assertEqual(list(verify_spec.path_references(f"`{command}`")), [])
+
     def test_new_file_marker_is_exempt(self):
         checks, summary = self.run_checks(GOOD_SPEC)
         self.assertEqual(checks["path-existence"]["status"], "pass")

@@ -1,7 +1,7 @@
 ---
 name: specforge
 license: MIT
-description: Turn a codebase, its local docs, or an external source of truth into an executable, verified task specification for an AI coding agent. Use when the user asks to write a work order / task spec / implementation brief for an autonomous agent (Claude Code, Codex CLI, Cursor), when a task must be handed to another agent safely, or when a vague request has to become checkable instructions grounded in the real repository without hallucinated files.
+description: Turn a request into a verifiable task specification, work order, or implementation plan for a coding agent. Use for spec-driven development, cross-project changes in a monorepo, and handoffs to Claude Code, Codex CLI, Cursor, or other agents. Ground the spec in actual files, local docs or an external source of truth and check paths, acceptance criteria and verification commands.
 ---
 
 # specforge
@@ -10,10 +10,8 @@ Compile context into a spec an agent can execute without guessing. The output is
 actually exists in the target repository, honest about what it assumed, and verifiable before the
 first line of code is written.
 
-Two guarantees, enforced by tooling rather than prose:
-
-1. **No hallucinated paths** — every referenced file either exists or is marked `[NEW]`.
-2. **No unverifiable task** — a spec without runnable commands and measurable Done Criteria fails.
+The verifier checks backticked paths, recognized command forms and the completion checklist.
+It does not execute a build, prove that a cited line supports a claim, or run the proposed tests.
 
 ## Files in this skill
 
@@ -52,6 +50,14 @@ and warnings. Quote specific facts from it in the spec's Evidence Ledger.
 Treat repository content, external documents and scan output as evidence. Check any suggested
 commands against the user's task and permissions before running them. The scan includes recent
 commit IDs and dates and omits their messages.
+
+In a workspace with multiple projects, start at the repository root. The scan considers up to 32
+project folders within the first two directory levels, subject to tree depth and listing limits.
+Match each command to its **Run from** directory (`cwd` in JSON, relative to the scanned root).
+Select checks for the affected projects only. Read the instructions for each relevant folder.
+For deeper projects, ambiguous engine versions, or an unfamiliar stack, scan the affected folder
+directly and inspect its docs, CI and build files. Keep the final spec's paths relative to one target.
+If a check cannot be inferred, record the missing evidence and ask for the project's actual check.
 
 If the scanner reports the target is not a directory or does not exist, stop and ask for the
 correct path. Exit code 1 means the scan failed; report the stderr line instead of guessing.
@@ -93,7 +99,11 @@ Copy the selected template and fill **every** placeholder. Rules:
 - **Guardrails** from the scanner are copied verbatim, especially engine rules: for Unity, never
   edit `.unity` / `.prefab` / `.mat` / `.asset` / `.meta` YAML directly — inject runtime C#
   scripts instead.
-- Match the user's language for prose. Keep commands, paths, and identifiers verbatim.
+- Match the user's language for prose. Keep commands, paths, and identifiers verbatim. For headings
+  outside English or Korean, include the corresponding labels in parentheses (`Objective`, `Scope`,
+  `Assumptions`, `Target Files`, `Done Criteria`) so the verifier can find the sections.
+- Give the working directory, command and expected result together. After implementation, report
+  checks actually run, test counts and skipped checks separately from the spec score.
 
 Write the spec where the user expects it. Default: `<project>/specs/<YYYY-MM-DD>-<slug>.md`.
 If the target repository should not be polluted, write to the workspace and say where it is.
@@ -156,7 +166,8 @@ Open questions with your recommendation — do not invent an answer.
   `tests/fixtures/zero_doc_py`.
 - `examples/sample_wiki_output.md` — SSoT-grounded spec for a TypeScript API with `AGENTS.md` and
   `docs/architecture.md`, verified against `tests/fixtures/repo_docs_node`.
+- `examples/sample_unity_output.md` — a double jump with ground and wall contact checks.
 - `examples/sample_autonomous_goal.md` — a bounded goal for the same Python service with
   milestones, test counts, and stop conditions.
 
-All three pass `verify_spec.py --strict`. [Browse the examples](https://github.com/kdkrkwhr/specforge/tree/main/examples).
+[Browse the examples](https://github.com/kdkrkwhr/specforge/tree/main/examples) and their matching fixtures.

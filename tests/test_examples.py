@@ -34,6 +34,17 @@ class ExampleSpecTests(unittest.TestCase):
         result = self.verify(ROOT / "examples" / "sample_autonomous_goal.md", FIXTURES / "zero_doc_py")
         self.assertTrue(result["summary"]["passed"], result["checks"])
 
+    def test_unity_examples_check_all_paths_and_reject_missing_controller(self):
+        target = FIXTURES / "unity_project"
+        for suffix in (".md", ".ko.md"):
+            with self.subTest(suffix=suffix):
+                spec = ROOT / "examples" / ("sample_unity_output" + suffix)
+                result = self.verify(spec, target)
+                self.assertTrue(result["summary"]["passed"], result["checks"])
+                source = verify_spec.read_text(spec)
+                broken = source.replace("PlayerController.cs:9", "NoController.cs:9")
+                self.assertEqual(verify_spec.check_paths(broken, target, spec.parent)["status"], "fail")
+
     def test_wiki_example_passes_strict(self):
         result = self.verify(ROOT / "examples" / "sample_wiki_output.md", FIXTURES / "repo_docs_node")
         failing = [c for c in result["checks"] if c["status"] == "fail"]

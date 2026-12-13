@@ -43,6 +43,11 @@ PROTECTED_TOKENS = [
     ".meta",
     ".uasset",
     ".umap",
+    "packages-lock.json",
+    "packages.lock.json",
+    "gradle.lockfile",
+    "composer.lock",
+    "Gemfile.lock",
     "package-lock.json",
     "yarn.lock",
     "pnpm-lock.yaml",
@@ -145,8 +150,9 @@ COMMAND_RE = re.compile(
     r"dotnet\s+(?:test|build)|mvn\w*|\./gradlew|gradlew\.bat|"
     r"make\s+[\w:.-]+|npx\s+(?:tsc|eslint|vitest|jest)|"
     r"ruff\s+check|mypy|flutter\s+test|swift\s+test|"
-    r"Unity\s+-batchmode|godot\s+--headless|phpunit|ctest|cmake\s+--build|"
-    r"bash\s+\S+\.sh|pwsh\s+\S+\.ps1|node\s+\S+\.m?js"
+    r'(?:Unity(?:\.exe)?|&\s+\$env:UNITY_EDITOR|"\$UNITY_EDITOR")\s+-batchmode|'
+    r"godot\s+--headless|phpunit|ctest|cmake\s+--build|"
+    r"bash\s+\S+\.sh|pwsh\s+\S+\.ps1|node\s+(?:--test|\S+\.m?js)"
     r")(?=\s|$)"
 )
 
@@ -237,7 +243,7 @@ KNOWN_EXT = {
     ".py", ".pyi", ".pyx", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte",
     ".cs", ".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".rs", ".go", ".java", ".kt", ".kts",
     ".swift", ".m", ".mm", ".rb", ".php", ".dart", ".lua", ".gd", ".sh", ".bash", ".ps1",
-    ".sql", ".toml", ".ini", ".cfg", ".conf", ".env", ".json", ".jsonc", ".yaml", ".yml",
+    ".sql", ".csv", ".tsv", ".toml", ".ini", ".cfg", ".conf", ".env", ".json", ".jsonc", ".yaml", ".yml",
     ".xml", ".gradle", ".properties", ".lock", ".mod", ".sum", ".txt", ".md", ".mdx", ".rst",
     ".html", ".css", ".scss", ".sass", ".proto", ".graphql", ".gql", ".tf", ".tfvars", ".mk",
     ".csproj", ".sln", ".vbproj", ".fsproj", ".editorconfig", ".dockerfile", ".gitignore",
@@ -276,20 +282,26 @@ def read_text(path: Path) -> str:
 def normalize_path(raw: str) -> str:
     path = raw.strip().strip("'\"`").replace("\\", "/")
     path = re.sub(r"^(\./)+", "", path)
+    # The skill asks for file:line and file:start-end citations.
+    path = re.sub(r"(?<=\w):\d+(?:-\d+)?$", "", path)
     return path
 
 
 def looks_like_path(token: str) -> bool:
-    token = token.strip()
-    if not token or " " in token or "\t" in token:
+    token = normalize_path(token.split("#", 1)[0])
+    if not token or "\t" in token:
         return False
     if any(ch in token for ch in "<>*?${}%|"):
         return False
     if token.startswith(("-", "http://", "https://", "www.", "mailto:", "#")):
         return False
     lowered = token.lower()
-    if lowered.split("/")[0] in COMMAND_STARTS:
-        return False
+    # A slash starts a path component, even for directories named unity or go.
+    # Accept paths with spaces without treating common shell commands as filenames.
+    if " " in token:
+        if lowered.split()[0] in COMMAND_STARTS or COMMAND_RE.match(token) or " -" in token:
+            return False
+        return "/" in token and Path(token).suffix.lower() in KNOWN_EXT
     if token in EXEMPT_PATH_NAMES:
         return True
     if re.fullmatch(r"v?\d+(?:\.\d+)+(?:[-+][\w.]+)?", token):
@@ -299,7 +311,7 @@ def looks_like_path(token: str) -> bool:
     if token.endswith("/"):
         return len(token.strip("/")) > 0
     if "/" in token:
-        return bool(re.search(r"[A-Za-z가-힣]", token))
+        return any(ch.isalpha() for ch in token)
     suffix = Path(token).suffix.lower()
     return suffix in KNOWN_EXT
 

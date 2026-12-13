@@ -538,7 +538,7 @@ def scan_gradle(path: Path, warnings: list) -> dict:
     return info
 
 
-def scan_unity_version(path: Path, warnings: list) -> dict:
+def scan_unity_version(path: Path, warnings: list, project_path: str = ".") -> dict:
     text = read_text(path)
     version = re.search(r"m_EditorVersion:\s*(\S+)", text)
     revision = re.search(r"m_EditorVersionWithRevision:\s*(\S+)", text)
@@ -546,8 +546,20 @@ def scan_unity_version(path: Path, warnings: list) -> dict:
         "name": "Unity",
         "version": version.group(1) if version else None,
         "revision": revision.group(1) if revision else None,
-        "evidence": [path.name],
+        "project_path": project_path,
+        "evidence": [(Path(project_path) / "ProjectSettings/ProjectVersion.txt").as_posix()],
     }
+
+
+def nested_unity(root: Path, projects: list[Path], warnings: list) -> dict | None:
+    if not projects:
+        return None
+    if len(projects) > 1:
+        add_warning(warnings, "Multiple Unity projects found. Scan each with --target to select its editor and compile command.")
+        return {"name": "Unity", "version": None, "project_path": None,
+                "evidence": [rel_posix(p / "ProjectSettings/ProjectVersion.txt", root) for p in projects]}
+    project = projects[0]
+    return scan_unity_version(project / "ProjectSettings/ProjectVersion.txt", warnings, rel_posix(project, root))
 
 
 def scan_unreal(path: Path, warnings: list) -> dict:
@@ -707,7 +719,7 @@ def detect_languages(ext_counts: dict, manifests: list, engine: dict | None) -> 
         name = engine.get("name")
         if name == "Unity":
             languages.setdefault("C#", 0)
-            evidence.setdefault("C#", []).insert(0, "ProjectSettings/ProjectVersion.txt")
+            evidence["C#"] = engine["evidence"] + evidence.get("C#", [])
         elif name == "Unreal Engine":
             languages.setdefault("C++", 0)
             evidence.setdefault("C++", []).insert(0, "*.uproject")
@@ -799,7 +811,7 @@ def extract_headings(text: str, limit: int = 20) -> list:
     return headings
 
 
-def scan_docs(root: Path, warnings: list) -> dict:
+def scan_docs(root: Path, warnings: list, projects: tuple[Path, ...] = ()) -> dict:
     sources: list[dict] = []
     agent_instructions: list[str] = []
     total_headings = 0
@@ -824,13 +836,18 @@ def scan_docs(root: Path, warnings: list) -> dict:
                 "heading_count": len(headings),
             }
         )
-        if path.name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md") and path.name not in agent_instructions:
-            agent_instructions.append(path.name)
+        if path.name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
+            agent_instructions.append(rel_posix(path, root))
 
     for name in DOC_ROOT_FILES:
         candidate = root / name
         if candidate.is_file():
             add_source(candidate, "root-doc")
+    for project in projects:
+        for name in DOC_ROOT_FILES:
+            candidate = project / name
+            if candidate.is_file() and not candidate.is_symlink():
+                add_source(candidate, "project-doc")
 
     for dirname in DOC_DIR_NAMES:
         directory = root / dirname
@@ -909,9 +926,14 @@ def scan_docs(root: Path, warnings: list) -> dict:
 # --------------------------------------------------------------------------------------
 
 
-def build_guardrails(root: Path, engine: dict | None, file_stats: dict, warnings: list) -> dict:
+def build_guardrails(root: Path, engine: dict | None, file_stats: dict, warnings: list,
+                     projects: tuple[Path, ...] = ()) -> dict:
     lock_files = []
-    for name in LOCK_FILES:
+    lock_candidates = [rel_posix(p / name, root) for p in (root, *projects) for name in LOCK_FILES]
+    if engine and engine.get("name") == "Unity":
+        for source in engine["evidence"]:
+            lock_candidates.append((Path(source).parent.parent / "Packages/packages-lock.json").as_posix())
+    for name in lock_candidates:
         if (root / name).is_file():
             lock_files.append({"path": name, "rule": f"Do not hand-edit {name}; regenerate it with the package manager."})
 
@@ -933,12 +955,14 @@ def build_guardrails(root: Path, engine: dict | None, file_stats: dict, warnings
     engine_name = (engine or {}).get("name")
     if engine_name == "Unity":
         protected_patterns = [".unity", ".prefab", ".mat", ".asset", ".meta"]
+        project_path = engine.get("project_path")
+        scripts = (Path(project_path) / "Assets/Scripts").as_posix() if project_path else "the project's scripts folder"
         rules.extend(
             [
                 "Unity project: never edit .unity, .prefab, .mat, .asset, or .meta YAML files directly. "
                 "Serialized YAML carries fileIDs/guids that corrupt the project when hand-patched.",
                 "Implement behaviour through runtime C# scripts injected or attached at runtime "
-                "(e.g. a bootstrap component under Assets/Scripts/) instead of editing scene or prefab YAML.",
+                f"(e.g. a bootstrap component under {scripts}) instead of editing scene or prefab YAML.",
                 "Scenes, prefabs, and materials should only be changed through the Unity Editor or a dedicated Editor script.",
                 "Respect .meta files: they must stay paired 1:1 with their assets; never delete or regenerate them by hand.",
             ]
@@ -976,7 +1000,7 @@ def build_guardrails(root: Path, engine: dict | None, file_stats: dict, warnings
 # --------------------------------------------------------------------------------------
 
 
-def build_verification(root: Path, manifests: list, engine: dict | None, docs: dict, warnings: list) -> dict:
+def build_verification(root: Path, manifests: list, engine: dict | None, warnings: list) -> dict:
     commands: list[dict] = []
     notes: list[str] = []
     kinds = {m["kind"] for m in manifests}
@@ -986,14 +1010,14 @@ def build_verification(root: Path, manifests: list, engine: dict | None, docs: d
     def add(command: str, kind: str, source: str, note: str = "") -> None:
         if any(c["command"] == command for c in commands):
             return
-        commands.append({"command": command, "kind": kind, "source": source, "note": note})
+        commands.append({"command": command, "kind": kind, "source": source, "note": note, "cwd": "."})
 
-    py_test_files = [
-        path for d in ("tests", "test") if (root / d).is_dir() for path in (root / d).glob("*.py")
-    ]
-    python_detected = "python" in kinds or bool(list(root.glob("*.py"))) or bool(py_test_files)
+    py_test_dirs = [d for d in ("tests", "test") if any((root / d).glob("*.py"))]
+    python_detected = "python" in kinds or any(root.glob("*.py")) or bool(py_test_dirs)
     if python_detected:
-        add("python -m unittest discover -s tests -v", "test", "tests/ directory", "Standard library only; no install needed.")
+        for directory in py_test_dirs:
+            add(f"python -m unittest discover -s {directory} -v", "test", f"{directory}/ directory",
+                "Check the discovered test count as well as the exit code.")
         pyproject_text = read_text(root / "pyproject.toml", limit=20_000) if (root / "pyproject.toml").is_file() else ""
         pytest_hint = "pytest" in " ".join(by_path.get("pyproject.toml", {}).get("deps", []))
         pytest_hint = pytest_hint or "[tool.pytest" in pyproject_text
@@ -1014,19 +1038,27 @@ def build_verification(root: Path, manifests: list, engine: dict | None, docs: d
     if "go" in kinds:
         add("go test ./...", "test", "go.mod")
         add("go vet ./...", "lint", "go.mod")
+    if "dotnet" in kinds and not engine:
+        project = next(m for m in manifests if m["kind"] == "dotnet")
+        if project["unambiguous"]:
+            add("dotnet build", "build", project["path"])
     if "java" in kinds:
         if (root / "gradlew").exists() or (root / "gradlew.bat").exists():
             add("./gradlew test", "test", "Gradle wrapper", "On Windows use: gradlew.bat test")
         elif (root / "pom.xml").is_file():
             add("mvn -q test", "test", "pom.xml")
-    if engine and engine.get("name") == "Unity":
-        add(
-            "Unity -batchmode -nographics -quit -projectPath . -logFile -",
-            "compile",
-            "ProjectSettings/ProjectVersion.txt",
-            "Compile check: exit code 0 and no 'error CS' lines in the log. "
-            "Use the exact Unity version from ProjectSettings/ProjectVersion.txt.",
-        )
+    if engine and engine.get("name") == "Unity" and engine.get("project_path"):
+        project = engine["project_path"]
+        # Avoid shell expansion in commands copied from untrusted repository names.
+        if project == "." or re.fullmatch(r"\w[\w .-]*(?:/\w[\w .-]*)*", project):
+            argument = f'"{project}"' if " " in project else project
+            add(
+                f"Unity -batchmode -nographics -quit -projectPath {argument} -logFile -",
+                "compile", engine["evidence"][0],
+                "Use the Unity Editor version in the version file. Expect exit code 0 and no 'error CS' lines.",
+            )
+        else:
+            add_warning(warnings, "Unity folder needs shell-specific quoting. Scan the project directly with --target.")
     if engine and engine.get("name") == "Godot":
         add("godot --headless --quit", "compile", "project.godot", "Fails on script parse errors.")
     if engine and engine.get("name") == "Unreal Engine":
@@ -1042,9 +1074,6 @@ def build_verification(root: Path, manifests: list, engine: dict | None, docs: d
             if re.search(rf"(?m)^{target}\s*:", text):
                 add(f"make {target}", "test" if target != "lint" else "lint", "Makefile")
 
-    if not commands:
-        add_warning(warnings, "No verification command could be derived from the stack; define one in the spec.")
-        notes.append("Define an executable verification command manually before handing the task to an agent.")
     return {"commands": commands, "notes": notes}
 
 
@@ -1100,28 +1129,77 @@ def scan_git(root: Path, warnings: list) -> dict:
 # --------------------------------------------------------------------------------------
 
 
-def build_context(target: Path, max_depth: int = 3) -> dict:
-    warnings: list[str] = []
-    manifests: list[dict] = []
+MANIFEST_PARSERS = {
+    "pyproject.toml": scan_pyproject,
+    "requirements.txt": scan_requirements,
+    "package.json": scan_package_json,
+    "Cargo.toml": scan_cargo,
+    "go.mod": scan_go_mod,
+    "pom.xml": scan_pom,
+    "build.gradle": scan_gradle,
+    "build.gradle.kts": scan_gradle,
+}
 
-    manifest_specs = [
-        ("pyproject.toml", scan_pyproject),
-        ("requirements.txt", scan_requirements),
-        ("package.json", scan_package_json),
-        ("Cargo.toml", scan_cargo),
-        ("go.mod", scan_go_mod),
-        ("pom.xml", scan_pom),
-        ("build.gradle", scan_gradle),
-        ("build.gradle.kts", scan_gradle),
-    ]
-    for filename, parser in manifest_specs:
+
+def read_manifests(target: Path, warnings: list) -> list[dict]:
+    manifests = []
+    for filename, parser in MANIFEST_PARSERS.items():
         path = target / filename
-        if path.is_file():
+        if path.is_file() and not path.is_symlink():
             try:
                 manifests.append(parser(path, warnings))
             except Exception as exc:  # noqa: BLE001 - a broken manifest must not abort the scan
                 add_warning(warnings, f"Failed to parse {filename}: {exc.__class__.__name__}.")
 
+    solutions = sorted(target.glob("*.sln"))
+    projects = sorted(target.glob("*.csproj"))
+    if solutions or projects:
+        selected = (solutions or projects)[0]
+        manifests.append({"kind": "dotnet", "path": selected.name, "name": selected.stem, "deps": [],
+                          "unambiguous": len(solutions) + len(projects) == 1})
+    return manifests
+
+
+def discover_projects(root: Path, topology: dict, warnings: list) -> tuple[dict, list]:
+    """Reuse the bounded directory walk. Keep child commands separate from root commands."""
+    children = {}
+    unity = []
+    base = root.resolve()
+    for item in topology["directories"]:
+        rel = Path(item["path"])
+        if item["depth"] > 2 or any(part.startswith(".") for part in rel.parts):
+            continue
+        child = root / rel
+        try:
+            if child.resolve() != base / rel:
+                continue
+            with os.scandir(child) as entries:
+                names = {e.name for e in entries if e.name in MANIFEST_PARSERS
+                         or e.name.endswith((".csproj", ".sln")) or e.name in ("ProjectSettings", "Assets")}
+            if not names:
+                continue
+            if len(children) >= 32:
+                add_warning(warnings, "Project discovery capped at 32 folders. Use --target to scan a specific project.")
+                break
+            version = child / "ProjectSettings/ProjectVersion.txt"
+            if {"ProjectSettings", "Assets"} <= names and version.is_file() and (child / "Assets").is_dir():
+                if version.resolve() == base / rel / "ProjectSettings/ProjectVersion.txt":
+                    unity.append(child)
+                    children[child] = []
+                    continue
+            manifests = read_manifests(child, warnings)
+            if manifests:
+                children[child] = manifests
+        except (OSError, RuntimeError) as exc:
+            add_warning(warnings, f"Skipped project {rel.as_posix()}: {exc.__class__.__name__}.")
+    return children, unity
+
+
+def build_context(target: Path, max_depth: int = 3) -> dict:
+    warnings: list[str] = []
+    manifests = read_manifests(target, warnings)
+    topology = walk_topology(target, max_depth, warnings)
+    children, unity_projects = discover_projects(target, topology, warnings)
     engine = None
     unity_version = target / "ProjectSettings" / "ProjectVersion.txt"
     if unity_version.is_file():
@@ -1132,22 +1210,14 @@ def build_context(target: Path, max_depth: int = 3) -> dict:
             engine = scan_unreal(uprojects[0], warnings)
         elif (target / "project.godot").is_file():
             engine = scan_godot(target / "project.godot", warnings)
+        else:
+            engine = nested_unity(target, unity_projects, warnings)
 
-    csproj = sorted(target.glob("*.csproj"))
-    sln = sorted(target.glob("*.sln"))
-    if csproj or sln:
-        manifests.append(
-            {
-                "kind": "dotnet",
-                "path": (csproj[0].name if csproj else sln[0].name),
-                "name": (csproj[0].stem if csproj else sln[0].stem),
-                "deps": [],
-            }
-        )
-
-    deps: list[str] = []
-    for manifest in manifests:
-        deps.extend(manifest.get("deps", []))
+    all_manifests = list(manifests)
+    for child, child_manifests in children.items():
+        cwd = rel_posix(child, target)
+        all_manifests.extend({**m, "path": f"{cwd}/{m['path']}"} for m in child_manifests)
+    deps = [dep for manifest in all_manifests for dep in manifest.get("deps", [])]
 
     runtime = {}
     for manifest in manifests:
@@ -1172,7 +1242,6 @@ def build_context(target: Path, max_depth: int = 3) -> dict:
         runtime.setdefault("node-pin", read_text(node_version).strip()[:40])
 
     file_stats = count_files(target, warnings)
-    topology = walk_topology(target, max_depth, warnings)
     topology.update(
         {
             "total_files": file_stats["total_files"],
@@ -1182,7 +1251,7 @@ def build_context(target: Path, max_depth: int = 3) -> dict:
         }
     )
 
-    languages = detect_languages(file_stats["by_extension"], manifests, engine)
+    languages = detect_languages(file_stats["by_extension"], all_manifests, engine)
     primary = None
     for language in languages:
         if language["name"] not in ("Markdown", "HTML", "CSS"):
@@ -1196,20 +1265,38 @@ def build_context(target: Path, max_depth: int = 3) -> dict:
         if manifest.get("name"):
             name = manifest["name"]
             break
-    if engine and engine.get("name") == "Unity":
-        settings_asset = target / "ProjectSettings" / "ProjectSettings.asset"
-        if settings_asset.is_file():
+    entry_points = detect_entry_points(target)
+    if engine and engine.get("name") == "Unity" and engine.get("project_path"):
+        project = target / engine["project_path"]
+        scripts = project / "Assets/Scripts"
+        if project != target and scripts.is_dir():
+            entry_points.append(rel_posix(scripts, target))
+        settings_asset = project / "ProjectSettings" / "ProjectSettings.asset"
+        if settings_asset.is_file() and project == target:
             product = re.search(r"(?m)^\s*productName:\s*(.+)$", read_text(settings_asset, limit=40_000))
             if product:
                 name = product.group(1).strip().strip("'\"")
     name = name or target.name
 
-    docs = scan_docs(target, warnings)
-    guardrails = build_guardrails(target, engine, file_stats, warnings)
-    verification = build_verification(target, manifests, engine, docs, warnings)
+    docs = scan_docs(target, warnings, tuple(children))
+    guardrails = build_guardrails(target, engine, file_stats, warnings, tuple(children))
+    verification = build_verification(target, manifests, engine, warnings)
     git_info = scan_git(target, warnings)
 
-    test_dirs = [d for d in ("tests", "test", "__tests__", "spec", "e2e") if (target / d).is_dir()]
+    test_dirs = [rel_posix(p / d, target) for p in (target, *children)
+                 for d in ("tests", "test", "__tests__", "spec", "e2e") if (p / d).is_dir()]
+    for child, child_manifests in children.items():
+        if not child_manifests:
+            continue
+        cwd = rel_posix(child, target)
+        entry_points.extend(f"{cwd}/{path}" for path in detect_entry_points(child))
+        checks = build_verification(child, child_manifests, None, warnings)
+        for command in checks["commands"]:
+            verification["commands"].append({**command, "cwd": cwd})
+        verification["notes"].extend(f"{cwd}: {note}" for note in checks["notes"])
+    if not verification["commands"]:
+        add_warning(warnings, "No verification command could be derived from the stack; define one in the spec.")
+        verification["notes"].append("Define an executable verification command manually before handing the task to an agent.")
 
     context = {
         "schema_version": SCHEMA_VERSION,
@@ -1225,10 +1312,10 @@ def build_context(target: Path, max_depth: int = 3) -> dict:
             "languages": languages[:8],
             "frameworks": detect_frameworks(deps)[:12],
             "package_manager": detect_package_manager(target, manifests),
-            "manifests": [{"path": m["path"], "kind": m["kind"]} for m in manifests],
+            "manifests": [{"path": m["path"], "kind": m["kind"]} for m in all_manifests],
             "runtime": runtime,
             "game_engine": engine,
-            "entry_points": detect_entry_points(target),
+            "entry_points": entry_points,
             "has_tests": bool(test_dirs),
             "test_dirs": test_dirs,
         },
@@ -1354,11 +1441,11 @@ def render_markdown(context: dict) -> str:
     lines.append("## 5. Verification Commands")
     lines.append("")
     if context["verification"]["commands"]:
-        lines.append("| Kind | Command | Source |")
-        lines.append("|---|---|---|")
+        lines.append("| Run from | Kind | Command | Source |")
+        lines.append("|---|---|---|---|")
         for command in context["verification"]["commands"]:
             note = f"<br>{command['note']}" if command.get("note") else ""
-            lines.append(f"| {command['kind']} | `{command['command']}` | {command['source']}{note} |")
+            lines.append(f"| `{command.get('cwd', '.')}` | {command['kind']} | `{command['command']}` | {command['source']}{note} |")
         if context["verification"]["notes"]:
             lines.append("")
             lines.append("Before running: " + " · ".join(f"`{note}`" for note in context["verification"]["notes"]))

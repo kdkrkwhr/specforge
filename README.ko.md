@@ -4,6 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/kdkrkwhr/specforge)](https://github.com/kdkrkwhr/specforge/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Skills.sh에서 설치](https://img.shields.io/badge/Skills.sh-Install-24292f)](https://www.skills.sh/kdkrkwhr/specforge/specforge)
 
 [English](README.md) · **한국어**
 
@@ -124,9 +125,42 @@ python skills/specforge/scripts/verify_spec.py --spec refund.md --target tests/f
 | `EXTERNAL_SSOT` | 각 요구사항에 위키 URL과 리비전을 적고 현재 코드와의 차이를 기록합니다. |
 | 여러 단계의 작업 | 같은 근거를 [목표 템플릿](skills/specforge/templates/autonomous_goal.md)에 담고 단계별 검증 방법과 작업 한도를 정합니다. |
 
-Unity에서 2단 점프를 추가하는 경우 [Unity 예제 프로젝트](tests/fixtures/unity_project)를 스캔해 보세요.
-엔진이 관리하는 에셋과 배치 컴파일 명령을 확인할 수 있습니다.
-에이전트는 프리팹과 씬을 읽기 전용으로 두고 런타임 C# 스크립트에 구현 범위를 한정할 수 있습니다.
+## 여러 프로젝트를 함께 다루기
+
+에이전트에게 저장소 루트를 스캔한 뒤 각 검증 명령을 실행할 폴더도 적어 달라고 요청하세요.
+Specforge 저장소 루트에서 다음 명령으로 예제 프로젝트들을 한 번에 스캔할 수 있습니다.
+
+```bash
+python skills/specforge/scripts/scan_context.py --target tests/fixtures
+```
+
+| 실행 폴더 | 검증 명령 예시 | 확인 대상 |
+|---|---|---|
+| `zero_doc_py` | `python -m unittest discover -s tests -v` | 원장 잔액과 이체 동작 |
+| `repo_docs_node` | `npm test` | 개발 의존성이 설치된 환경의 주문 테스트 |
+
+출력의 **Run from**은 스캔 대상 기준 상대 경로이며 JSON에서는 `verification.commands[].cwd`로 확인합니다.
+작업지시서의 파일 경로도 같은 기준을 씁니다. `zero_doc_py/src/ledger/service.py:1`처럼 줄 번호도 붙일 수 있습니다.
+제안된 명령은 실행 전에 내용을 확인하세요.
+
+스캐너는 `--max-depth`와 디렉터리 목록 한도 안에서 두 단계 아래까지 최대 32개 프로젝트 폴더를 찾습니다.
+Python, Node, Go, Rust, Java, .NET, Unity의 프로젝트 파일을 인식합니다.
+더 깊은 구조나 다른 기술 스택은 해당 폴더를 직접 지정하고 프로젝트의 빌드 안내와 CI를 근거로 사용하세요.
+
+### Unity 2단 점프
+
+[작업지시서](examples/sample_unity_output.ko.md)는 착지 전 점프를 두 번까지 허용합니다.
+[구현 코드와 플레이 모드 검사](examples/unity)는 벽 접촉과 착지 후의 점프 횟수도 확인합니다.
+작업지시서 자체는 Python만으로 검증할 수 있습니다.
+
+```bash
+python skills/specforge/scripts/verify_spec.py --spec examples/sample_unity_output.ko.md --target tests/fixtures/unity_project --strict
+```
+
+물리 검사까지 실행하려면 `UNITY_EDITOR`에 라이선스가 활성화된 Unity 에디터 실행 파일의 전체 경로를 지정하고
+`python examples/unity/run_checks.py`를 실행하세요. 임시 프로젝트에서 `JumpChecks PASS 7/7`이 출력됩니다.
+`--before`를 붙이면 원본에서 세 번째 점프가 허용되는 오류를 재현할 수 있습니다.
+스캔용 예제의 버전은 2022.3.16f1이고, 별도 플레이 모드 검사는 6000.3.30f1에서 실행했습니다.
 
 ## 설치 스크립트
 
