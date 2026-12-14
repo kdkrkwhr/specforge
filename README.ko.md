@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Skills.sh에서 설치](https://img.shields.io/badge/Skills.sh-Install-24292f)](https://www.skills.sh/kdkrkwhr/specforge/specforge)
 
-[English](README.md) · **한국어**
+[English](README.md) · **한국어** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md)
 
 **“환불 기능 추가해 줘”라는 요청을 저장소와 대조해 검증할 수 있는 작업지시서로 만듭니다.**
 Specforge가 코드와 문서를 스캔하면 에이전트가 그 근거로 작업지시서를 작성합니다.
