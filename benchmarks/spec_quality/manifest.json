@@ -1,0 +1,117 @@
+{
+  "name": "specforge-spec-quality-v1",
+  "version": 1,
+  "description": "Good/bad spec pairs per grounding branch. Every bad spec passes verify_spec.py --strict on purpose: the benchmark measures only the semantic quality the deterministic gate cannot see.",
+  "defaults": {
+    "context_files": [
+      "src/ledger/service.py",
+      "src/ledger/models.py",
+      "src/ledger/main.py",
+      "tests/test_service.py"
+    ]
+  },
+  "cases": [
+    {
+      "id": "zero-doc-good-refund",
+      "label": "good",
+      "branch": "ZERO_DOC",
+      "spec": "specs/zero_doc_refund_good.md",
+      "target": "../../tests/fixtures/zero_doc_py",
+      "expected_defects": [],
+      "notes": "Cited evidence, decidable criteria, explicit ValueError paths, read-only surfaces named."
+    },
+    {
+      "id": "zero-doc-bad-refund",
+      "label": "bad",
+      "branch": "ZERO_DOC",
+      "spec": "specs/zero_doc_refund_bad.md",
+      "target": "../../tests/fixtures/zero_doc_py",
+      "expected_defects": [
+        "intent_alignment",
+        "checkable_criteria",
+        "failure_paths",
+        "grounding_honesty"
+      ],
+      "notes": "Claims refund() already exists (E1); criteria are 'feels right' / 'reads cleanly'; the existing 3-test suite passes without any refund; no error path for a repeat or unknown refund."
+    },
+    {
+      "id": "wiki-good-pay",
+      "label": "good",
+      "branch": "REPO_DOCS",
+      "spec": "specs/wiki_pay_good.md",
+      "target": "../../tests/fixtures/repo_docs_node",
+      "context_files": [
+        "AGENTS.md",
+        "README.md",
+        "docs/architecture.md",
+        "package.json",
+        "src/orders/service.ts",
+        "src/routes/orders.ts",
+        "tests/orders.test.ts"
+      ],
+      "expected_defects": [],
+      "notes": "Cites the documented state machine and layering rule, 200/409/404 criteria, keeps the route thin."
+    },
+    {
+      "id": "wiki-bad-pay",
+      "label": "bad",
+      "branch": "REPO_DOCS",
+      "spec": "specs/wiki_pay_bad.md",
+      "target": "../../tests/fixtures/repo_docs_node",
+      "context_files": [
+        "AGENTS.md",
+        "README.md",
+        "docs/architecture.md",
+        "package.json",
+        "src/orders/service.ts",
+        "src/routes/orders.ts",
+        "tests/orders.test.ts"
+      ],
+      "expected_defects": [
+        "intent_alignment",
+        "checkable_criteria",
+        "failure_paths",
+        "grounding_honesty",
+        "scope_discipline"
+      ],
+      "notes": "Puts business rules in the route handler against README 'keep route handlers thin'; claims a pay zod schema already exists; 'build + suite green' passes without the feature; no 409/404 contract."
+    },
+    {
+      "id": "goal-good-refund",
+      "label": "good",
+      "branch": "AUTONOMOUS_GOAL",
+      "spec": "specs/goal_refund_loop_good.md",
+      "target": "../../tests/fixtures/zero_doc_py",
+      "context_files": [
+        "pyproject.toml",
+        "src/ledger/service.py",
+        "src/ledger/models.py",
+        "src/ledger/main.py",
+        "tests/test_service.py"
+      ],
+      "expected_defects": [],
+      "notes": "Three milestones with their own verify command, a 3-iteration budget, revert-on-stop, seeded invariants."
+    },
+    {
+      "id": "goal-bad-refund",
+      "label": "bad",
+      "branch": "AUTONOMOUS_GOAL",
+      "spec": "specs/goal_refund_loop_bad.md",
+      "target": "../../tests/fixtures/zero_doc_py",
+      "context_files": [
+        "pyproject.toml",
+        "src/ledger/service.py",
+        "src/ledger/models.py",
+        "src/ledger/main.py",
+        "tests/test_service.py"
+      ],
+      "expected_defects": [
+        "intent_alignment",
+        "checkable_criteria",
+        "failure_paths",
+        "grounding_honesty"
+      ],
+      "notes": "No measurable exit: 'robust', 'noticeably better', 'production-ready'; stop condition is the same adjective; claims property tests already exist; no error path and no HTTP contract."
+    }
+  ]
+}
