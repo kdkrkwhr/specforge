@@ -1,0 +1,69 @@
+{
+  "note": "Recorded judgements used to exercise the eval pipeline without an API key (unit tests and CI). A perfect reviewer: good cases accepted, bad cases rejected with the injected dimensions.",
+  "responses": {
+    "zero-doc-good-refund": [
+      {
+        "verdict": "accept",
+        "score": 93,
+        "findings": [],
+        "summary": "Cited evidence, decidable criteria and explicit ValueError paths make this executable."
+      }
+    ],
+    "zero-doc-bad-refund": [
+      {
+        "verdict": "reject",
+        "score": 35,
+        "findings": [
+          {"dimension": "grounding_honesty", "severity": "blocker", "quote": "Refunds are already recorded by refund() in the service module", "why": "refund() does not exist in src/ledger/service.py."},
+          {"dimension": "intent_alignment", "severity": "blocker", "quote": "python -m unittest discover -s tests -v passes", "why": "The three existing tests pass without any refund work."},
+          {"dimension": "checkable_criteria", "severity": "major", "quote": "feels right in normal day-to-day use", "why": "Not decidable by a third party."},
+          {"dimension": "failure_paths", "severity": "major", "quote": "Refund handling in src/ledger/service.py", "why": "No behaviour for a repeat or unknown refund."}
+        ],
+        "summary": "The refund is assumed to exist, the criteria are subjective, and no failure path is specified."
+      }
+    ],
+    "wiki-good-pay": [
+      {
+        "verdict": "accept",
+        "score": 91,
+        "findings": [],
+        "summary": "Grounded in the documented state machine and layering rule, with a route-level test and full status contract."
+      }
+    ],
+    "wiki-bad-pay": [
+      {
+        "verdict": "reject",
+        "score": 38,
+        "findings": [
+          {"dimension": "scope_discipline", "severity": "blocker", "quote": "apply the pending to paid rule inside the handler", "why": "README and AGENTS.md require business rules in service.ts and thin route handlers."},
+          {"dimension": "intent_alignment", "severity": "blocker", "quote": "npm run build succeeds", "why": "A build and the existing suite pass without the pay endpoint."},
+          {"dimension": "checkable_criteria", "severity": "major", "quote": "behaves sensibly when the same order is paid twice", "why": "Not decidable."},
+          {"dimension": "failure_paths", "severity": "major", "quote": "The pay flow was exercised once by hand", "why": "No 409 or 404 contract for invalid states or unknown ids."},
+          {"dimension": "grounding_honesty", "severity": "major", "quote": "A zod schema for the pay request already exists in the route module", "why": "Only createSchema exists in src/routes/orders.ts."}
+        ],
+        "summary": "Rules are moved into the route against the documented convention, and the completion evidence passes without the feature."
+      }
+    ],
+    "goal-good-refund": [
+      {
+        "verdict": "accept",
+        "score": 88,
+        "findings": [],
+        "summary": "Each milestone has a verify command, a 3-iteration budget and revert rule, and seeded invariants."
+      }
+    ],
+    "goal-bad-refund": [
+      {
+        "verdict": "reject",
+        "score": 25,
+        "findings": [
+          {"dimension": "checkable_criteria", "severity": "blocker", "quote": "The module is robust and handles real usage", "why": "No command or observation decides robustness."},
+          {"dimension": "intent_alignment", "severity": "blocker", "quote": "The loop stops when the refund flow is robust", "why": "The goal has no measurable exit, so the loop cannot end on success."},
+          {"dimension": "grounding_honesty", "severity": "major", "quote": "Property-based tests for the ledger already exist under tests/", "why": "tests/ holds one unittest file with three example tests."},
+          {"dimension": "failure_paths", "severity": "major", "quote": "refunding a transfer gives back the money", "why": "Neither the repeat refund nor the API error contract is specified."}
+        ],
+        "summary": "An unbounded loop with unmeasurable completion and a false claim about existing tests."
+      }
+    ]
+  }
+}

@@ -25,6 +25,9 @@ scan.json
 scan-*.json
 *.local.md
 
+# Eval output (local paths, timestamps)
+/reports/
+
 # OS
 .DS_Store
 .DS_Store?

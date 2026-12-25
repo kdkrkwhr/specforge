@@ -187,8 +187,9 @@ With a direct Claude Code skill install, invoke `/specforge`.
 
 The scan includes recent commit IDs and dates. The JSON `subject` field is an empty string.
 
-Run these commands from the checkout. Both accept `--format markdown` (default), `--format json`,
-`--version` and `--help`. Use `python3` if that is the Python 3.10+ executable on your system.
+Run these commands from the checkout. All three accept `--format markdown` (default), `--format json`,
+`--version` and `--help` where the flag applies. Use `python3` if that is the Python 3.10+ executable
+on your system.
 
 ```bash
 python skills/specforge/scripts/scan_context.py --target tests/fixtures/unity_project --max-depth 3 --format json
@@ -199,6 +200,7 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 |---|---|
 | [scan_context.py](skills/specforge/scripts/scan_context.py) | `--target` is required. `--max-depth` controls tree depth (0–12, default 3). Exit 0 on success including warnings, 1 for an invalid target. |
 | [verify_spec.py](skills/specforge/scripts/verify_spec.py) | `--spec` and `--target` are required. Exit 0 for pass, 1 for failed checks and 2 for usage errors. `--strict` fails on warnings too. |
+| [eval_spec_quality.py](skills/specforge/scripts/eval_spec_quality.py) | `--benchmark` defaults to [benchmarks/spec_quality](benchmarks/spec_quality). Needs `OPENAI_API_KEY`, or `--canned` to replay recorded judgements offline. Exit 0 for a scored run, 2 for usage or benchmark errors, 3 below `--min-accuracy` and 4 when every call failed. |
 
 <details>
 <summary>What the verifier checks</summary>
@@ -214,6 +216,28 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 | `structure` | A section for the objective, scope, assumptions or target files is missing. |
 
 </details>
+
+## Spec quality eval
+
+The verifier is deterministic: it can prove that a path exists and that a command is runnable, not
+that the criteria reach the objective. A spec can score 100/100 there and still accept work that
+never happens. `eval_spec_quality.py` measures that layer with a model as the judge over
+[benchmarks/spec_quality](benchmarks/spec_quality) — three grounding branches, each with one good and
+one bad spec, where **every bad case passes `verify_spec.py --strict` on purpose**.
+
+```bash
+export OPENAI_API_KEY=...   # read from the environment; never written to disk
+python skills/specforge/scripts/eval_spec_quality.py --repeat 3 --model gpt-5.4-mini
+
+# offline: replay recorded judgements, no key and no network
+python skills/specforge/scripts/eval_spec_quality.py --canned tests/fixtures/spec_quality/canned_mini.json --repeat 1 --out /tmp/eval.json
+```
+
+The judge answers with a verdict, a score and findings on five dimensions: intent alignment,
+checkable criteria, failure paths, grounding honesty and scope discipline. The run reports accuracy
+against the labels, the false-accept and false-reject rate, defect recall, agreement across repeats,
+prompt and completion tokens, latency, and cost per 1,000 specs from a per-model price table (override
+it with `--price model=in,cached,out`). Results land as JSON in `reports/`, which git ignores.
 
 ## Development
 

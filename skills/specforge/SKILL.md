@@ -24,6 +24,7 @@ current working directory is not the skill root, prefix them — for example
 SKILL.md                     this file
 scripts/scan_context.py      repository → context bundle (JSON / Markdown)
 scripts/verify_spec.py       spec → pass/fail with findings
+scripts/eval_spec_quality.py spec quality eval with a model as judge (needs OPENAI_API_KEY)
 scripts/VERSION              shared CLI and installer version
 templates/zero_doc_spec.md   no docs in the repo; intent reconstructed from code
 templates/wiki_grounded_spec.md  repo docs or an external wiki is the source of truth
@@ -148,6 +149,12 @@ A spec that passes the verifier but reads as generic has failed the user. The di
 Prefer fewer, sharper requirements over a long checklist. If the request is too vague to specify
 without a decision (a product choice, a tradeoff only the owner can make), put that decision in
 Open questions with your recommendation — do not invent an answer.
+
+That bar can be measured instead of argued: `scripts/eval_spec_quality.py` scores specs with a model
+as the judge over `benchmarks/spec_quality`, where every bad case passes `verify_spec.py --strict` on
+purpose, and reports separation accuracy, false accepts, defect recall, latency and cost per 1,000
+specs. It needs `OPENAI_API_KEY` and is not part of the normal spec workflow — run it when the
+verifier, the rubric, or the judge model changes.
 
 ## Troubleshooting
 

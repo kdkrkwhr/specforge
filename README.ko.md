@@ -183,7 +183,7 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_unity_outp
 
 Git 이력에는 최근 커밋의 ID와 날짜를 표시합니다. JSON의 `subject` 값은 빈 문자열입니다.
 
-저장소 루트에서 실행하세요. 두 도구 모두 `--format markdown`(기본값), `--format json`, `--version`, `--help`를 지원합니다.
+저장소 루트에서 실행하세요. 각 도구는 `--format markdown`(기본값), `--format json`, `--version`, `--help`를 해당되는 범위에서 지원합니다.
 Python 3.10 이상을 `python3`로 실행하는 환경에서는 명령 앞의 `python`을 바꾸세요.
 
 ```bash
@@ -195,6 +195,7 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 |---|---|
 | [scan_context.py](skills/specforge/scripts/scan_context.py) | `--target`은 필수입니다. `--max-depth`로 디렉터리 표시 깊이를 0~12로 조정합니다(기본값 3). 경고를 포함한 성공은 0, 잘못된 대상은 1입니다. |
 | [verify_spec.py](skills/specforge/scripts/verify_spec.py) | `--spec`과 `--target`은 필수입니다. 통과는 0, 검증 실패는 1, 사용 오류는 2입니다. `--strict`에서는 경고도 실패로 처리합니다. |
+| [eval_spec_quality.py](skills/specforge/scripts/eval_spec_quality.py) | `--benchmark`의 기본값은 [benchmarks/spec_quality](benchmarks/spec_quality)입니다. `OPENAI_API_KEY`가 필요하며, `--canned`로 녹음한 판정을 오프라인 재생할 수 있습니다. 채점 완료는 0, 사용·벤치마크 오류는 2, `--min-accuracy` 미달은 3, 모든 호출 실패는 4입니다. |
 
 <details>
 <summary>검증 항목 보기</summary>
@@ -210,6 +211,22 @@ python skills/specforge/scripts/verify_spec.py --spec examples/sample_autonomous
 | `structure` | 목표, 범위, 가정, 대상 파일 중 빠진 섹션이 있음 |
 
 </details>
+
+## 작업지시서 품질 측정
+
+검증기는 결정론적이라 경로가 존재하고 명령이 실행 가능한지는 증명하지만, 완료 기준이 목표에 닿는지는 알지 못합니다. 그 검증기에서 100/100을 받으면서도 아무것도 바뀌지 않은 작업을 통과시키는 스펙이 있습니다.
+`eval_spec_quality.py`는 그 층을 모델을 심사자로 세워 측정합니다. 벤치마크 [benchmarks/spec_quality](benchmarks/spec_quality)는 근거 방식 세 가지마다 좋은 스펙과 나쁜 스펙을 한 쌍씩 두었고, **나쁜 스펙 전부가 일부러 `verify_spec.py --strict`를 통과합니다.**
+
+```bash
+export OPENAI_API_KEY=...   # 환경변수에서만 읽고 파일로 저장하지 않습니다
+python skills/specforge/scripts/eval_spec_quality.py --repeat 3 --model gpt-5.4-mini
+
+# 오프라인: 녹음한 판정을 재생합니다. 키도 네트워크도 필요 없습니다
+python skills/specforge/scripts/eval_spec_quality.py --canned tests/fixtures/spec_quality/canned_mini.json --repeat 1 --out /tmp/eval.json
+```
+
+심사자는 판정, 점수, 그리고 다섯 축의 지적을 돌려줍니다. 축은 목표 정합성, 판정 가능한 기준, 실패 경로, 근거의 정직성, 범위 규율입니다.
+실행 결과에는 레이블 대비 정확도, 잘못된 통과·잘못된 차단 비율, 주입 결함 재현율, 반복 간 일치도, 입출력 토큰, 지연, 모델별 단가표로 계산한 1,000건당 비용이 담깁니다. 단가표는 `--price model=입력,캐시,출력`으로 덮어쓸 수 있고, 결과 JSON은 git이 무시하는 `reports/`에 남습니다.
 
 ## 개발
 
